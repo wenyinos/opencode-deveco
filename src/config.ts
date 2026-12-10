@@ -232,6 +232,26 @@ export function newUpstreamTaskId(): string {
   return `msg_${randomBytes(13).toString("hex")}`
 }
 
+export type ClientLanguage = "cn" | "en"
+
+/** Match the official client contract: `zh*` (and `cn`) map to `cn`, everything
+ * else to `en`. Missing/unknown values keep the historical `en`. */
+export function normalizeClientLanguage(value: string | undefined): ClientLanguage {
+  const tag = value?.toLowerCase().trim()
+  if (!tag) return "en"
+  return tag === "cn" || tag.startsWith("zh") ? "cn" : "en"
+}
+
+/** Header-safe agent name: official clients percent-encode non-ASCII names.
+ * Decode first so an already-encoded value is not encoded twice. */
+export function encodeAgentName(value: string): string {
+  try {
+    return encodeURIComponent(decodeURIComponent(value))
+  } catch {
+    return encodeURIComponent(value)
+  }
+}
+
 /** accessToken lifetime in ms (30 min, matching deveco-code). */
 export const ACCESS_TOKEN_EXPIRES_MS = 30 * 60 * 1000
 

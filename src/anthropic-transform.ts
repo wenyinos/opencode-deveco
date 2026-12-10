@@ -4,6 +4,8 @@
 // for the opencode-deveco proxy use case. Strips DeepSeek/Responses-API
 // specifics; focuses on OpenAI Chat Completions format used by DevEco.
 
+import { contextOverflowMessage } from "./context-overflow.js"
+
 // ─── Types ───────────────────────────────────────────────────
 
 export type AnthropicContentBlock =
@@ -114,6 +116,13 @@ type OpenAIChatResponse = {
 type OpenAIChatStreamChunk = {
   id?: string
   model?: string
+  type?: string
+  error?: {
+    type?: string
+    code?: string | number
+    message?: string
+    param?: { originalMessage?: string }
+  }
   choices?: Array<{
     delta: {
       role?: string
@@ -451,6 +460,13 @@ function formatSse(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 }
 
+class ContextOverflowStreamError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "ContextOverflowStreamError"
+  }
+}
+
 function createState(model: string): StreamState {
   return {
     queue: [],
@@ -525,6 +541,10 @@ export function openaiChatStreamToAnthropic(
         // stream here would leave the client with a truncated SSE and no clue
         // why, so close the open blocks and hand it a real Anthropic `error`
         // event, which every client surfaces as an actual message.
+        if (err instanceof ContextOverflowStreamError) {
+          emitContextOverflow(state, controller, encoder, err.message)
+          return
+        }
         emitError(state, controller, encoder, err)
         return
       }
@@ -564,6 +584,32 @@ function emitError(
           error: {
             type: "api_error",
             message: `Upstream stream ended early: ${err instanceof Error ? err.message : String(err)}`,
+          },
+        }),
+      ),
+    )
+    controller.close()
+  } catch {
+    /* consumer already gone; no output possible */
+  }
+}
+
+function emitContextOverflow(
+  state: StreamState,
+  controller: ReadableStreamDefaultController,
+  encoder: TextEncoder,
+  message: string,
+): void {
+  try {
+    closeAllOpenBlocks(state)
+    flushQueue(state, controller, encoder)
+    controller.enqueue(
+      encoder.encode(
+        formatSse("error", {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message: `Prompt is too long: ${message}`,
           },
         }),
       ),
@@ -678,6 +724,15 @@ function extractReasoning(delta: Record<string, unknown>): { thinking: string } 
 }
 
 function processChunk(chunk: OpenAIChatStreamChunk, state: StreamState): void {
+  // DevEco reports context overflow as an SSE error chunk rather than a
+  // non-2xx response. Surface it as an Anthropic error event so Claude Code
+  // sees the overflow instead of treating the empty stream as success.
+  if (chunk.error) {
+    const overflow = contextOverflowMessage(chunk)
+    if (overflow) throw new ContextOverflowStreamError(overflow)
+    throw new Error(typeof chunk.error.message === "string" ? chunk.error.message : "Upstream stream error")
+  }
+
   // Keep the model the client asked for: message_start must report the
   // requested id (e.g. GLM-5.1), not the backend's internal model name
   // (GLM5_1_W4A8_PD-1.0.0) or a vision-rerouted fallback.

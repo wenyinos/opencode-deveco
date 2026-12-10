@@ -24,10 +24,12 @@ import {
   PLUGIN_VERSION,
   PROVIDER_ID,
   defaultProjectId,
+  encodeAgentName,
   exposedModelId,
   type ModelInfo,
   newUpstreamTaskId,
   normalizeAffinityId,
+  normalizeClientLanguage,
   type ProviderInfo,
   log,
   upstreamModelId,
@@ -288,7 +290,7 @@ function buildAuthedFetch(
       }
     }
     if (current.access) headers.set("authorization", `Bearer ${current.access}`)
-    headers.set("lang", "en")
+    headers.set("lang", normalizeClientLanguage(headers.get("x-opencode-language") ?? undefined))
 
     let finalInput: RequestInfo | URL = requestInput
     let convKey = crypto.randomUUID().replace(/-/g, "")
@@ -365,6 +367,10 @@ function buildAuthedFetch(
     headers.set("x-deveco-session", sessionId)
     headers.set("x-deveco-task", taskId)
     headers.set("x-deveco-client", `deveco-code@${PLUGIN_VERSION}`)
+    const agentName = headers.get("x-deveco-agent")
+    // Custom agent names may be non-ASCII; the gateway expects the same
+    // encodeURIComponent convention as x-deveco-directory.
+    headers.set("x-deveco-agent", agentName ? encodeAgentName(agentName) : "build")
     if (!headers.has("x-deveco-project")) headers.set("x-deveco-project", defaultProjectId())
     headers.set("User-Agent", `deveco/${PLUGIN_VERSION}`)
 

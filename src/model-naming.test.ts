@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest"
 import {
   defaultProjectId,
+  encodeAgentName,
   exposedModelId,
   newUpstreamTaskId,
   normalizeAffinityId,
+  normalizeClientLanguage,
   upstreamModelId,
   upstreamSessionId,
 } from "./config.js"
@@ -51,5 +53,21 @@ describe("official-shaped affinity values", () => {
     expect(upstreamSessionId("219b2066a0d551cd8492764bc659d55f")).toMatch(/^ses_[0-9a-f]{24}$/)
     expect(upstreamSessionId("ses_existing")).toBe("ses_existing")
     expect(newUpstreamTaskId()).toMatch(/^msg_[0-9a-f]{26}$/)
+  })
+
+  it("maps client locales to the gateway's cn/en values", () => {
+    expect(normalizeClientLanguage("zh-CN")).toBe("cn")
+    expect(normalizeClientLanguage("zh-Hans")).toBe("cn")
+    expect(normalizeClientLanguage("cn")).toBe("cn")
+    expect(normalizeClientLanguage("en-US")).toBe("en")
+    expect(normalizeClientLanguage("fr")).toBe("en")
+    expect(normalizeClientLanguage(undefined)).toBe("en")
+  })
+
+  it("encodes agent names once, even if the client already encoded them", () => {
+    expect(encodeAgentName("build")).toBe("build")
+    expect(encodeAgentName("code-reviewer")).toBe("code-reviewer")
+    expect(encodeAgentName("标题代理")).toBe(encodeURIComponent("标题代理"))
+    expect(encodeAgentName(encodeURIComponent("标题代理"))).toBe(encodeURIComponent("标题代理"))
   })
 })

@@ -28,12 +28,14 @@ import {
   PLUGIN_VERSION,
   UPSTREAM_IDLE_TIMEOUT_MS,
   defaultProjectId,
+  encodeAgentName,
   exposedModelId,
   log,
   newUpstreamTaskId,
   maxConcurrency,
   maxQueue,
   normalizeAffinityId,
+  normalizeClientLanguage,
   queueCooldownMs,
   toolImprovementEnabled,
   upstreamModelId,
@@ -58,6 +60,11 @@ import { applyVisionRouting } from "./vision-routing.js"
 import { normalizeOpenAIChatBody } from "./openai-normalize.js"
 import { envFetch } from "./env-fetch.js"
 import { appendLimitHint, describeUpstreamLimitError } from "./upstream-limit.js"
+import {
+  contextOverflowMessageFromBody,
+  rewriteContextOverflowBody,
+  rewriteContextOverflowSseLine,
+} from "./context-overflow.js"
 
 const DEVECO_ORIGIN = new URL(DEVECO_API_BASE).origin // https://cn.devecostudio.huawei.com
 const DEVECO_API_PREFIX = new URL(DEVECO_API_BASE).pathname.replace(/\/$/, "") // /sse/codeGenie/maas/v2
@@ -582,11 +589,12 @@ export class DevEcoProxy {
     return {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
-      lang: "en",
+      lang: normalizeClientLanguage(requestHeader(req, "x-opencode-language")),
       "Chat-Id": chatId,
       "Session-Id": convKey,
       "x-deveco-session": convKey,
       "x-deveco-task": taskId,
+      "x-deveco-agent": encodeAgentName(requestHeader(req, "x-deveco-agent") ?? "build"),
       "x-deveco-client": `deveco-code@${PLUGIN_VERSION}`,
       "x-deveco-project": project,
       ...(parentSession ? { "x-deveco-parent-session": parentSession } : {}),
@@ -1269,12 +1277,15 @@ export class DevEcoProxy {
       const errText = await upstream.text().catch(() => "")
       log.error(`anthropic upstream error: HTTP ${upstream.status}`, { body: errText.slice(0, 200) })
       const limitHint = describeUpstreamLimitError(upstream.status, errText)
+      const overflow = contextOverflowMessageFromBody(errText)
       return this.json(res, upstream.status, {
         type: "error",
         error: {
-          type: "api_error",
-          message: `Upstream returned HTTP ${upstream.status}: ${errText.slice(0, 500)}` +
-            (limitHint ? `\n\n${limitHint}` : ""),
+          type: overflow ? "invalid_request_error" : "api_error",
+          message: overflow
+            ? `Prompt is too long: ${overflow}` + (limitHint ? `\n\n${limitHint}` : "")
+            : `Upstream returned HTTP ${upstream.status}: ${errText.slice(0, 500)}` +
+              (limitHint ? `\n\n${limitHint}` : ""),
         },
       })
     }
@@ -1339,9 +1350,11 @@ export class DevEcoProxy {
   }
 
   /**
-   * Add the channel-limit hint to an over-limit error before it reaches an
-   * OpenAI-compatible client. `clone()` keeps the original response intact for
-   * every non-limit error, so the hot path is unaffected.
+   * Normalize DevEco's over-limit responses before they reach the client:
+   * context overflow becomes the standard `context_length_exceeded` code so
+   * automatic compaction can run, and other explicit over-limit errors get a
+   * hint naming the channel limit. `clone()` keeps the original response intact
+   * for every other error, so the hot path is unaffected.
    */
   private async annotateLimitError(upstream: Response): Promise<Response> {
     if (upstream.status !== 400 && upstream.status !== 413) return upstream
@@ -1353,10 +1366,19 @@ export class DevEcoProxy {
     } catch {
       return upstream
     }
+    const overflow = rewriteContextOverflowBody(text)
     const hint = describeUpstreamLimitError(upstream.status, text)
-    if (!hint) return upstream
-    log.warn("proxy: upstream rejected the prompt as too long", { status: upstream.status })
-    return new Response(appendLimitHint(text, hint), {
+    if (!overflow && !hint) return upstream
+    const body = overflow
+      ? hint
+        ? appendLimitHint(overflow, hint)
+        : overflow
+      : appendLimitHint(text, hint!)
+    log.warn(
+      overflow ? "proxy: upstream rejected the prompt as context overflow" : "proxy: upstream rejected the prompt as too long",
+      { status: upstream.status },
+    )
+    return new Response(body, {
       status: upstream.status,
       headers: { "Content-Type": contentType || "application/json" },
     })
@@ -1383,19 +1405,44 @@ export class DevEcoProxy {
 
     if (upstream.body) {
       const reader = upstream.body.getReader()
+      // SSE lines may be split across arbitrary network chunks. Buffer complete
+      // lines so a DevEco overflow error is rewritten no matter where the cut
+      // landed; every other line is passed through byte-for-byte.
+      const sseDecoder = stream ? new TextDecoder() : null
+      let ssePending = ""
+      const writePayload = (payload: Uint8Array): void => {
+        if (!payload.length) return
+        res.write(payload)
+        if (ctx) {
+          tailChunks.push(Buffer.from(payload))
+          // SSE: only the tail carries usage, keep a few chunks. Non-stream:
+          // the whole response is one JSON document, keep it all so the
+          // usage parse below can see the complete body.
+          if (ctx.stream && tailChunks.length > TAIL_KEEP) tailChunks.shift()
+        }
+      }
       try {
         while (true) {
           const { done, value } = await reader.read()
           if (done) break
           touch?.()
-          res.write(value)
-          if (ctx) {
-            tailChunks.push(Buffer.from(value))
-            // SSE: only the tail carries usage, keep a few chunks. Non-stream:
-            // the whole response is one JSON document, keep it all so the
-            // usage parse below can see the complete body.
-            if (ctx.stream && tailChunks.length > TAIL_KEEP) tailChunks.shift()
+          if (!sseDecoder) {
+            writePayload(value)
+            continue
           }
+          ssePending += sseDecoder.decode(value, { stream: true })
+          const lines = ssePending.split("\n")
+          ssePending = lines.pop() ?? ""
+          if (lines.length) {
+            writePayload(
+              Buffer.from(
+                lines.map((line) => rewriteContextOverflowSseLine(line)).join("\n") + "\n",
+              ),
+            )
+          }
+        }
+        if (sseDecoder && ssePending) {
+          writePayload(Buffer.from(rewriteContextOverflowSseLine(ssePending)))
         }
       } catch (err) {
         // The response head is already on the wire, so this can't become an

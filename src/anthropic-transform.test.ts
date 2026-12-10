@@ -324,6 +324,33 @@ describe("openaiChatStreamToAnthropic", () => {
     expect(out).toContain("upstream silent for 120000ms")
   })
 
+  it("surfaces DevEco context overflow as an Anthropic invalid_request_error", async () => {
+    const encoder = new TextEncoder()
+    const overflow = `data: ${JSON.stringify({
+      type: "error",
+      error: {
+        type: "OverLimitRequestBody",
+        code: "400",
+        message: "当前对话达到上下文容量上限，请稍后重试或创建新对话。",
+        param: {
+          originalMessage:
+            "This model's maximum context length is 202752 tokens. However, you requested 1 output tokens and your prompt contains at least 202752 input tokens.",
+        },
+      },
+    })}\n\n`
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(overflow))
+        controller.close()
+      },
+    })
+    const out = await drain(openaiChatStreamToAnthropic(body, "m"))
+    expect(out).toContain("event: error")
+    expect(out).toContain('"type":"invalid_request_error"')
+    expect(out).toContain("maximum context length is 202752 tokens")
+    expect(out).not.toContain("OverLimitRequestBody")
+  })
+
   it("pings the idle watchdog on every upstream chunk", async () => {
     const encoder = new TextEncoder()
     const body = new ReadableStream<Uint8Array>({

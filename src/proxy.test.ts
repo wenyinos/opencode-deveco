@@ -747,6 +747,109 @@ describe("DevEcoProxy integration", () => {
     expect(body.error.message).toContain("170,000")
   })
 
+  it("rewrites DevEco streaming context overflow so clients can auto-compact", async () => {
+    const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
+    await new JsonTokenStore().save(fresh)
+    const p = await startProxy()
+
+    const overflow = {
+      type: "error",
+      error: {
+        type: "OverLimitRequestBody",
+        code: "400",
+        message: "当前对话达到上下文容量上限，请稍后重试或创建新对话。",
+        param: {
+          originalMessage:
+            "This model's maximum context length is 202752 tokens. However, you requested 1 output tokens and your prompt contains at least 202752 input tokens.",
+        },
+      },
+    }
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes("127.0.0.1")) return originalFetch(input, init)
+      if (url.includes("jwToken/check")) {
+        return new Response(
+          JSON.stringify({
+            status: true,
+            userInfo: { accessToken: "mock-at", refreshToken: "mock-rt", nationalCode: "CN", realName: true },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )
+      }
+      if (url.includes("/chat/completions")) {
+        return new Response(`event: error\ndata: ${JSON.stringify(overflow)}\n\n`, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        })
+      }
+      if (url.includes("exitSessionQueue")) return new Response("ok", { status: 200 })
+      return new Response("{}", { status: 404 })
+    }) as typeof fetch
+
+    const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "GLM-5.1",
+        messages: [{ role: "user", content: "hi" }],
+        stream: true,
+      }),
+    })
+    expect(res.status).toBe(200)
+    const text = await res.text()
+    expect(text).toContain('"code":"context_length_exceeded"')
+    expect(text).toContain('"type":"invalid_request_error"')
+    expect(text).not.toContain("OverLimitRequestBody")
+  })
+
+  it("rewrites DevEco non-stream context overflow to context_length_exceeded", async () => {
+    const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
+    await new JsonTokenStore().save(fresh)
+    const p = await startProxy()
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes("127.0.0.1")) return originalFetch(input, init)
+      if (url.includes("jwToken/check")) {
+        return new Response(
+          JSON.stringify({
+            status: true,
+            userInfo: { accessToken: "mock-at", refreshToken: "mock-rt", nationalCode: "CN", realName: true },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )
+      }
+      if (url.includes("/chat/completions")) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              type: "OverLimitRequestBody",
+              code: "400",
+              message: "当前对话达到上下文容量上限，请稍后重试或创建新对话。",
+              param: { originalMessage: "This model's maximum context length is 202752 tokens." },
+            },
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } },
+        )
+      }
+      if (url.includes("exitSessionQueue")) return new Response("ok", { status: 200 })
+      return new Response("{}", { status: 404 })
+    }) as typeof fetch
+
+    const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "GLM-5.1", messages: [{ role: "user", content: "hi" }] }),
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as {
+      error: { type: string; code: string; message: string }
+    }
+    expect(body.error.type).toBe("invalid_request_error")
+    expect(body.error.code).toBe("context_length_exceeded")
+    expect(body.error.message).toContain("maximum context length")
+  })
+
   it("sends the gateway task/session/client headers and mirrors them on exit", async () => {
     const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
     await new JsonTokenStore().save(fresh)
@@ -805,6 +908,8 @@ describe("DevEcoProxy integration", () => {
       headers: {
         "Content-Type": "application/json",
         "x-deveco-project": "proj-1",
+        "x-deveco-agent": encodeURIComponent("标题代理"),
+        "x-opencode-language": "zh-CN",
         "x-session-id": "f1ad4a5f-eb2c-4127-8d46-8de65ef8f7ec",
       },
       body: JSON.stringify({ model: "GLM-5.1-DevEco", messages: [{ role: "user", content: "hi" }] }),
@@ -819,6 +924,8 @@ describe("DevEcoProxy integration", () => {
     expect(chat!.headers["session-id"]).toBe(expectedSession)
     expect(chat!.headers["x-deveco-session"]).toBe(expectedSession)
     expect(chat!.headers["x-deveco-task"]).toMatch(/^msg_[0-9a-f]{26}$/)
+    expect(chat!.headers["x-deveco-agent"]).toBe(encodeURIComponent("标题代理"))
+    expect(chat!.headers["lang"]).toBe("cn")
     expect(chat!.headers["x-deveco-client"]).toBe(`deveco-code@${PLUGIN_VERSION}`)
     expect(chat!.headers["user-agent"]).toBe(`deveco/${PLUGIN_VERSION}`)
     expect(chat!.headers["x-deveco-project"]).toBe("proj-1")

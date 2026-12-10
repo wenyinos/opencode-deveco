@@ -373,9 +373,10 @@ Claude Code 长会话跑几轮就报错的问题，以及登录相关的修复�
 - **会话 ID 会归一化** —— ZCode 在 `x-session-id` 里发 36 位带连字符 UUID，而上游要求 `Session-Id` 不超过 32 位；代理现在把 UUID 压成 32 位（更长的 ID 做稳定哈希），ZCode 和 opencode 都能正常用。
 - **模型对外使用 DevEco 专用名** —— 模型列表和注入的目录统一用 `GLM-5.1-DevEco` / `GLM-5.3-DevEco`，明确这是华为部署的版本而不是智谱公版；旧的裸 id 仍作为兼容别名接受，转发时仍用上游 id。
 - **渠道限制可见且会被执行** —— `/v2/models` 为 GLM-5.1-DevEco/5.3-DevEco 返回 `context_length: 170000` / `max_output_tokens: 32000`；超过 32K 的 `max_tokens` 会被压到 32K，上游明确的长度错误会附上渠道上限提示。GLM 的 403 `ModelServiceError` 保持原样——它既可能是长度也可能是过载，不能强行归因。
+- **上下文溢出会自动触发压缩** —— DevEco 的流式回合用 HTTP 200 + SSE `event: error`（`type: OverLimitRequestBody`、code `400`）表示上下文已满，非流式则是同形的 HTTP 400。代理会把两种形态都改写成标准的 `context_length_exceeded` / `invalid_request_error`（只有本地化文案时补一句客户端认识的英文），opencode / ZCode 因此能自动 compact，而不是只看到一个未知错误；Anthropic 路径会发出对应的 `invalid_request_error` 事件。
 - **网关请求头对齐上游契约** —— 推理和 `exitSessionQueue` 现在都带 `x-deveco-session` / `x-deveco-task` / `x-deveco-client`，两边共用同一个每轮 task id；`x-deveco-project` / `x-deveco-parent-session` 有则透传。旧的 `Chat-Id` / `Session-Id` 继续保留兼容。
 - **视觉兜底模型换代** —— 旧的 `Qwen3_VL_235B_A22B_Instruct` 现在对图片请求返回 400 内容校验错误；兜底已改为 `Qwen3_5_397B_A17B_w8a8_single`，并用真实图片请求验证通过。
-- **请求头对齐官方 CLI** —— `User-Agent` 改为 `deveco/<版本>`，`x-deveco-project` 默认生成 40 位项目 ID（可用 `DEVECO_PROJECT_ID` 覆盖），`Session-Id` / `x-deveco-session` 使用 `ses_` 前缀，`x-deveco-task` 使用 `msg_` 前缀，与官方 DevEco Code CLI 的实际请求头形状一致。仍保留的差异：`x-deveco-client` 使用本项目版本，Improvement 默认 `false`（隐私选择），以及 undici 自动附加的 `accept-language` / `sec-fetch-mode`。
+- **请求头对齐官方 CLI** —— `User-Agent` 改为 `deveco/<版本>`，`x-deveco-project` 默认生成 40 位项目 ID（可用 `DEVECO_PROJECT_ID` 覆盖），`Session-Id` / `x-deveco-session` 使用 `ses_` 前缀，`x-deveco-task` 使用 `msg_` 前缀，`x-deveco-agent` 默认 `build`（客户端有则透传），`lang` 从 `x-opencode-language` 归一化为 `cn`/`en`，与官方 DevEco Code CLI 的实际请求头形状一致。仍保留的差异：`x-deveco-client` 使用本项目版本，Improvement 默认 `false`（隐私选择），以及 undici 自动附加的 `accept-language` / `sec-fetch-mode`。
 - **企业代理可用** —— 所有出站请求（登录、token 刷新、模型列表、推理）都会读取 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`，走 undici 的代理链路；公司网络里不用再额外配置，`NO_PROXY` 也按惯例生效。
 - **Improvement 上报默认关闭** —— `X-DevEco-Improvement-Enabled` 现在默认是 `false`，只有显式 `DEVECO_TOOL_IMPROVEMENT=1` 才开启，对齐官方客户端“没同意就不上报”的语义。
 - **非中国区账号在登录时就被拒** —— `nationalCode` 不是 `CN` 的账号会在登录阶段直接失败并给出可读提示，不再出现“登录成功、首个请求才 403”。

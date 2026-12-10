@@ -422,6 +422,14 @@ behind each.
   A larger `max_tokens` is clamped to 32K, and explicit over-limit upstream
   errors get a hint naming the channel limit. GLM's 403 `ModelServiceError` is
   left alone: it can mean overload as well as a length overflow.
+- **Context overflow triggers auto-compaction** — DevEco reports a full context
+  as HTTP 200 + SSE `event: error` with `type: OverLimitRequestBody` and code
+  `400` on streaming turns, and as an HTTP 400 body of the same shape on
+  non-streaming turns. The proxy rewrites both to the standard
+  `context_length_exceeded` / `invalid_request_error` shape (adding an English
+  phrase clients recognize when only the localized message survives), so
+  opencode/ZCode compact automatically instead of showing an unknown error. The
+  Anthropic path emits the corresponding `invalid_request_error` event.
 - **Gateway headers follow the upstream contract** — inference and
   `exitSessionQueue` now send `x-deveco-session` / `x-deveco-task` /
   `x-deveco-client`; the same per-turn task id is used on both calls, and
@@ -433,10 +441,11 @@ behind each.
   `Qwen3_5_397B_A17B_w8a8_single` (verified with a real image request).
 - **Headers match the official CLI shape** — `User-Agent` is `deveco/<version>`,
   `x-deveco-project` gets a 40-hex value (derived from the working directory,
-  override with `DEVECO_PROJECT_ID`), session ids use the `ses_` prefix and task
-  ids use `msg_`. Remaining differences: `x-deveco-client` carries this
-  project's version, Improvement defaults to `false` for privacy, and undici
-  adds `accept-language` / `sec-fetch-mode`.
+  override with `DEVECO_PROJECT_ID`), session ids use the `ses_` prefix, task
+  ids use `msg_`, `x-deveco-agent` defaults to `build` (client value wins), and
+  `lang` follows `x-opencode-language` (`cn`/`en`). Remaining differences:
+  `x-deveco-client` carries this project's version, Improvement defaults to
+  `false` for privacy, and undici adds `accept-language` / `sec-fetch-mode`.
 - **Corporate proxies work** — `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` are
   honoured on every outgoing request (login, token refresh, model list,
   inference) through undici. `NO_PROXY` is respected; no extra setup behind a

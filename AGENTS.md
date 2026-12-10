@@ -57,10 +57,11 @@ opencode 已发布的二进制**不加载外部插件的 auth hooks**。实际�
 
 - 非流式必须用 `/no-stream/chat/completions` 路径(靠 URL 区分流式与否,不靠 body 的 `stream` 字段)
 - 必需 headers:`Authorization: Bearer`、`Chat-Id`(32 位去连字符 UUID)、`lang`、`User-Agent`、`accept-language`
-- 网关亲和 headers(对齐上游 `a0090b2d6`/`a074b2c6b`):`x-deveco-session`、`x-deveco-task`(每轮 id,推理与 exitSessionQueue 必须用同一个)、`x-deveco-client`(`deveco-code@<version>`);`x-deveco-project` 客户端没有时由 `defaultProjectId()` 生成 40 位 SHA1(`DEVECO_PROJECT_ID` 可覆盖),`x-deveco-parent-session` 有则透传。`Session-Id`/`x-deveco-session` 用 `ses_` 前缀,`x-deveco-task` 用 `msg_` 前缀,`User-Agent` 为 `deveco/<PLUGIN_VERSION>`,与官方 CLI 的形状一致;旧 `Chat-Id`/`Session-Id` 保留兼容
+- 网关亲和 headers(对齐上游 `a0090b2d6`/`a074b2c6b`):`x-deveco-session`、`x-deveco-task`(每轮 id,推理与 exitSessionQueue 必须用同一个)、`x-deveco-client`(`deveco-code@<version>`);`x-deveco-project` 客户端没有时由 `defaultProjectId()` 生成 40 位 SHA1(`DEVECO_PROJECT_ID` 可覆盖),`x-deveco-parent-session` 有则透传。`Session-Id`/`x-deveco-session` 用 `ses_` 前缀,`x-deveco-task` 用 `msg_` 前缀,`x-deveco-agent` 默认 `build`(客户端值经 `encodeAgentName()` 只编码一次),`lang` 从 `x-opencode-language` 归一化为 `cn`/`en`(缺省 `en`),`User-Agent` 为 `deveco/<PLUGIN_VERSION>`,与官方 CLI 的形状一致;旧 `Chat-Id`/`Session-Id` 保留兼容
 - 上游要求 `Session-Id` 不超过 32 字符(超过返回 `SSE request header Session-Id is too long`);客户端给的 `x-session-id`/`x-session-affinity`/`x-deveco-session` 必须过 `normalizeAffinityId()`(UUID 去连字符、超长稳定哈希),ZCode 发的就是 36 位 UUID
 - 对外模型 id 是 `GLM-5.1-DevEco` / `GLM-5.3-DevEco`(华为部署版,避免与智谱公版混淆);上游 wire 仍用 `GLM-5.1` / `GLM-5.3`(不是 `glm-5`),旧的裸 id 作为兼容别名继续接受;`deepseek-v4-flash` 是隐藏模型,不在动态模型列表中,须手工指定
 - 渠道对 GLM-5.1/5.3 的声明上限是 170K context / 32K output(低于官方规格);`/v2/models` 暴露 `context_length`/`max_output_tokens`,`openai-normalize.ts` 会把超过 32K 的 `max_tokens` clamp 到 32K;静态兜底 `DEVECO_MODEL_LIMITS` 必须与渠道一致
+- 上下文溢出:流式为 HTTP 200 + SSE `event: error`,`error.type=OverLimitRequestBody`、`error.code="400"`;非流式为 HTTP 400 同形错误。`context-overflow.ts` 统一改写成 `context_length_exceeded` / `invalid_request_error`(仅有本地化文案时补一句客户端认识的英文),否则客户端只看到 UnknownError、不会自动 compact。OpenAI 路径逐行改写 SSE,Anthropic 路径发 `invalid_request_error` 错误事件
 - **`tool_choice` 是枚举**,只收 `"auto"|"none"|"required"`。发 OpenAI 对象形式会让整个请求 400;指定某工具靠 `"required"` + 收窄 `tools` 模拟
 - **服务端按 (`Session-Id`, `Chat-Id`) 维护轮次状态**,每轮结束 POST `exitSessionQueue` 释放槽位(等待上限 3s);Chat-Id 以对话**首条 user 消息**为键(不是 `messages[0]`——那是 system prompt,易变会话会疯狂新开上游 session),`DEVECO_SESSION_KEY_MODE=system-first` 恢复旧行为;客户端可用 `x-session-id` 等头显式固定
 - 聊天用**空闲超时**(沉默 120s 才断,`UPSTREAM_IDLE_TIMEOUT_MS`),不能用总时长超时——`AbortSignal.timeout` 会掐断已在流的请求,长对话必然误伤;登录/token 接口是普通 20s 超时
@@ -76,6 +77,7 @@ opencode 已发布的二进制**不加载外部插件的 auth hooks**。实际�
 - `country-region.ts` — 登录成功后写 `~/.config/deveco/country.region.xml`(供 DevEco Studio 共享)
 - `network-error.ts` — 登录网络失败的可操作提示(DNS/代理/TLS)
 - `upstream-limit.ts` — 上游明确长度错误的渠道上限提示(400/413;GLM 的 403 ModelServiceError 不强行归因)
+- `context-overflow.ts` — DevEco `OverLimitRequestBody`/本地化上限文案的识别与标准错误改写(SSE 行、非流式 body、Anthropic 错误事件)
 - `openai-normalize.ts` — OpenAI 请求规范化
 - `models.ts` — 动态模型列表(GET `/codeGenie/modelConfig`)+ `config.ts` 中 `DEVECO_DEFAULTS` 静态兜底,缓存 1 小时;登录成功后 `resetModelCache()`
 - `config.ts` — 全部常量(端点、端口、token 生命周期、并发/队列默认值)+ 极简 logger(`DEVECO_LOG_LEVEL` 控制级别,info→stdout,warn/error→stderr)
