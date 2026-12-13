@@ -274,7 +274,8 @@ export function normalizeOpenAIReasoningEffort(
  * and closed by a stray `</think>` with no opening tag, so a client renders the
  * model talking to itself as part of the answer. The upstream chat template
  * routes that reasoning to `reasoning_content` instead when `enable_thinking`
- * is set — verified with GLM-5.3 and GLM-5.1, and harmless for the VL fallback
+ * is set — verified with GLM-5.3, harmless for DeepSeek (which already reports
+ * `reasoning_content`) and the VL fallback
  * — and `anthropic-transform.ts` already maps `reasoning_content` onto a
  * thinking block, so both wire protocols end up with clean content.
  *

@@ -374,7 +374,8 @@ export function openaiChatToAnthropic(response: OpenAIChatResponse, model: strin
   const content: AnthropicContentBlock[] = []
   const msg = choice.message as Record<string, unknown>
 
-  // Reasoning content (GLM-5.1 uses `reasoning` field)
+  // Reasoning content (current DevEco models use `reasoning_content`; the
+  // legacy `reasoning` field is kept for older gateways).
   if (typeof msg.reasoning_content === "string" && msg.reasoning_content) {
     content.push({ type: "thinking", thinking: msg.reasoning_content })
   } else if (typeof msg.reasoning === "string" && msg.reasoning) {

@@ -30,7 +30,7 @@ describe("vision routing", () => {
 
   it("reroutes a text-only model when the newest user message has an image", () => {
     const r = applyVisionRouting({
-      model: "GLM-5.1",
+      model: "GLM-5.3",
       messages: [
         { role: "user", content: [{ type: "text", text: "看这个图" }, imagePart()] },
       ],
@@ -56,7 +56,7 @@ describe("vision routing", () => {
 
   it("routes when the current turn's tool message contains an image", () => {
     const r = applyVisionRouting({
-      model: "GLM-5.1",
+      model: "GLM-5.3",
       messages: [
         { role: "user", content: "看截图" },
         { role: "assistant", content: null, tool_calls: [{ id: "t1", type: "function", function: { name: "shot" } }] },
@@ -73,9 +73,9 @@ describe("vision routing", () => {
       { role: "assistant", content: "这是红底图" },
       { role: "user", content: "继续说" },
     ]
-    const r = applyVisionRouting({ model: "GLM-5.1", messages })!
+    const r = applyVisionRouting({ model: "GLM-5.3", messages })!
     expect(r.rerouted).toBe(false)
-    expect(r.upstreamModel).toBe("GLM-5.1")
+    expect(r.upstreamModel).toBe("GLM-5.3")
     expect(r.imagesStripped).toBe(true)
     const stripped = r.body.messages as Array<{ content: unknown }>
     expect(JSON.stringify(stripped[0].content)).toContain("[图片]")
@@ -97,7 +97,7 @@ describe("vision routing", () => {
   })
 
   it("leaves text-only requests without images untouched", () => {
-    const body = { model: "GLM-5.1", messages: [{ role: "user", content: "你好" }] }
+    const body = { model: "GLM-5.3", messages: [{ role: "user", content: "你好" }] }
     const r = applyVisionRouting(body)!
     expect(r.rerouted).toBe(false)
     expect(r.imagesStripped).toBe(false)
@@ -106,9 +106,9 @@ describe("vision routing", () => {
 
   it("honours DEVECO_VISION_MODEL and DEVECO_TEXT_ONLY_MODELS overrides", () => {
     process.env.DEVECO_VISION_MODEL = "my-vl-model"
-    process.env.DEVECO_TEXT_ONLY_MODELS = "GLM-5.1,glm-5"
+    process.env.DEVECO_TEXT_ONLY_MODELS = "GLM-5.3,glm-5"
     expect(applyVisionRouting({ model: "glm-5", messages: [{ role: "user", content: [imagePart()] }] })?.upstreamModel).toBe("my-vl-model")
-    expect(applyVisionRouting({ model: "GLM-5.1", messages: [{ role: "user", content: [imagePart()] }] })?.upstreamModel).toBe("my-vl-model")
+    expect(applyVisionRouting({ model: "GLM-5.3", messages: [{ role: "user", content: [imagePart()] }] })?.upstreamModel).toBe("my-vl-model")
   })
 
   it("returns null when the body has no model", () => {
@@ -125,9 +125,9 @@ describe("vision routing", () => {
             inner_models: [
               {
                 model_configs: [
-                  // The upstream now says GLM-5.1 takes images: the static
+                  // The upstream now says GLM-5.3 takes images: the static
                   // fallback must lose to that.
-                  { model_id: "GLM-5.1", input_modalities: ["text", "image"] },
+                  { model_id: "GLM-5.3", input_modalities: ["text", "image"] },
                   // A model nobody hardcoded: picked up on its own.
                   { model_id: "GLM-6.0", input_modalities: ["text"] },
                 ],
@@ -142,10 +142,10 @@ describe("vision routing", () => {
       await getDevecoProviderConfig("mock-token")
       const ids = textOnlyModelIds()
       expect(ids.has("GLM-6.0")).toBe(true)
-      expect(ids.has("GLM-5.1")).toBe(false)
+      expect(ids.has("GLM-5.3")).toBe(false)
 
       const r = applyVisionRouting({
-        model: "GLM-5.1",
+        model: "GLM-5.3",
         messages: [{ role: "user", content: [{ type: "text", text: "看图" }, imagePart()] }],
       })!
       expect(r.rerouted).toBe(false)
@@ -158,7 +158,7 @@ describe("vision routing", () => {
   it("falls back to the static list while no upstream config is cached", () => {
     resetModelCache()
     const ids = textOnlyModelIds()
-    expect(ids.has("GLM-5.1")).toBe(true)
+    expect(ids.has("GLM-5.3")).toBe(true)
     expect(ids.has("GLM-5.3")).toBe(true)
   })
 })

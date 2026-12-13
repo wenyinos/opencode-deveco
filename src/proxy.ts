@@ -1095,7 +1095,7 @@ export class DevEcoProxy {
         }
       }
 
-      responseToPipe = await this.annotateLimitError(responseToPipe)
+      responseToPipe = await this.annotateLimitError(responseToPipe, upstreamModel)
       // `clientGone`, not the merged signal: only a hang-up should demote the
       // log line, while an upstream idle timeout must stay an error.
       await this.pipeResponse(
@@ -1276,7 +1276,7 @@ export class DevEcoProxy {
       void finishTurn()
       const errText = await upstream.text().catch(() => "")
       log.error(`anthropic upstream error: HTTP ${upstream.status}`, { body: errText.slice(0, 200) })
-      const limitHint = describeUpstreamLimitError(upstream.status, errText)
+      const limitHint = describeUpstreamLimitError(upstream.status, errText, upstreamModel)
       const overflow = contextOverflowMessageFromBody(errText)
       return this.json(res, upstream.status, {
         type: "error",
@@ -1356,7 +1356,7 @@ export class DevEcoProxy {
    * hint naming the channel limit. `clone()` keeps the original response intact
    * for every other error, so the hot path is unaffected.
    */
-  private async annotateLimitError(upstream: Response): Promise<Response> {
+  private async annotateLimitError(upstream: Response, model?: string): Promise<Response> {
     if (upstream.status !== 400 && upstream.status !== 413) return upstream
     const contentType = upstream.headers.get("content-type") ?? ""
     if (!contentType.toLowerCase().includes("json")) return upstream
@@ -1367,7 +1367,7 @@ export class DevEcoProxy {
       return upstream
     }
     const overflow = rewriteContextOverflowBody(text)
-    const hint = describeUpstreamLimitError(upstream.status, text)
+    const hint = describeUpstreamLimitError(upstream.status, text, model)
     if (!overflow && !hint) return upstream
     const body = overflow
       ? hint

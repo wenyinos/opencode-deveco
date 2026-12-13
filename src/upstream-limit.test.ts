@@ -4,10 +4,19 @@ import { appendLimitHint, describeUpstreamLimitError } from "./upstream-limit.js
 describe("describeUpstreamLimitError", () => {
   it("recognises explicit length errors only on 400/413", () => {
     const body = JSON.stringify({ error: { message: "the prompt length 1044994 must less than the maximum input length 1044480" } })
-    expect(describeUpstreamLimitError(400, body)).toContain("170,000")
-    expect(describeUpstreamLimitError(413, "OverLimitRequestBody")).toContain("170,000")
-    expect(describeUpstreamLimitError(403, body)).toBeNull()
-    expect(describeUpstreamLimitError(400, "some other validation error")).toBeNull()
+    expect(describeUpstreamLimitError(400, body, "GLM-5.3")).toContain("170,000")
+    expect(describeUpstreamLimitError(413, "OverLimitRequestBody", "GLM-5.3")).toContain("170,000")
+    expect(describeUpstreamLimitError(403, body, "GLM-5.3")).toBeNull()
+    expect(describeUpstreamLimitError(400, "some other validation error", "GLM-5.3")).toBeNull()
+  })
+
+  it("uses the model's own declared context limit", () => {
+    const body = "OverLimitRequestBody"
+    expect(describeUpstreamLimitError(400, body, "DeepSeek-V4.1-Flash-1017")).toContain("1,048,576")
+    expect(describeUpstreamLimitError(400, body, "DeepSeek-V4.1-Flash-1017")).toContain(
+      "DeepSeek-V4.1-Flash-1017",
+    )
+    expect(describeUpstreamLimitError(400, body)).toContain("this model")
   })
 })
 

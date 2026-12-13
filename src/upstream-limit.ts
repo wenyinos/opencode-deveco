@@ -7,7 +7,7 @@
 // indistinguishable from a genuine backend overload, so it is deliberately not
 // rewritten here.
 
-import { DEVECO_GLM_CONTEXT_LIMIT } from "./config.js"
+import { DEVECO_MODEL_LIMITS, exposedModelId } from "./config.js"
 
 const OVER_LIMIT_PATTERNS = [
   /OverLimitRequestBody/i,
@@ -17,14 +17,19 @@ const OVER_LIMIT_PATTERNS = [
   /too many tokens/i,
 ]
 
-export function describeUpstreamLimitError(status: number, bodyText: string): string | null {
+export function describeUpstreamLimitError(
+  status: number,
+  bodyText: string,
+  model?: string,
+): string | null {
   if (status !== 400 && status !== 413) return null
   if (!OVER_LIMIT_PATTERNS.some((pattern) => pattern.test(bodyText))) return null
-  return (
-    `DevEco rejected the prompt as too long. This channel allows ` +
-    `${DEVECO_GLM_CONTEXT_LIMIT.toLocaleString("en-US")} context tokens for ` +
-    `GLM-5.1-DevEco / GLM-5.3-DevEco; reduce the prompt and retry.`
-  )
+  const label = model ? exposedModelId(model) : "this model"
+  const limit = model ? DEVECO_MODEL_LIMITS[model] : undefined
+  const detail = limit
+    ? `This channel allows ${limit.context.toLocaleString("en-US")} context tokens for ${label}; reduce the prompt and retry.`
+    : `The prompt exceeds the channel's context limit for ${label}; reduce the prompt and retry.`
+  return `DevEco rejected the prompt as too long. ${detail}`
 }
 
 /** Append the hint to the upstream error message, preserving the rest of the

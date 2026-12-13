@@ -699,9 +699,14 @@ describe("DevEcoProxy integration", () => {
     const body = (await (await fetch(`http://127.0.0.1:${p.getPort()}/v2/models`)).json()) as {
       data: Array<{ id: string; context_length?: number; max_output_tokens?: number }>
     }
-    const glm = body.data.find((model) => model.id === "GLM-5.1-DevEco")
+    const glm = body.data.find((model) => model.id === "GLM-5.3-DevEco")
     expect(glm?.context_length).toBe(170_000)
     expect(glm?.max_output_tokens).toBe(32_000)
+    const deepseek = body.data.find((model) => model.id === "DeepSeek-V4.1-Flash-1017")
+    expect(deepseek?.context_length).toBe(1_048_576)
+    expect(deepseek?.max_output_tokens).toBe(131_072)
+    // GLM-5.1 was removed from the upstream catalog on 2026-12-13.
+    expect(body.data.map((model) => model.id)).not.toContain("GLM-5.1-DevEco")
   })
 
   it("adds the channel limit to explicit over-limit errors", async () => {
@@ -1390,7 +1395,7 @@ describe("DevEcoProxy integration", () => {
               inner_models: [
                 {
                   model_configs: [
-                    { model_id: "GLM-5.1", thinking_mode: "on", tool_call_mode: "tool_calls" },
+                    { model_id: "GLM-5.3", thinking_mode: "on", tool_call_mode: "tool_calls" },
                   ],
                 },
               ],
@@ -1429,7 +1434,7 @@ describe("DevEcoProxy integration", () => {
     const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/models`)
     expect(res.status).toBe(200)
     const list = (await res.json()) as { data: Array<{ id: string }> }
-    expect(list.data.map((m) => m.id)).toContain("GLM-5.1-DevEco")
+    expect(list.data.map((m) => m.id)).toContain("GLM-5.3-DevEco")
 
     releaseTurn()
     expect((await turn).status).toBe(200)

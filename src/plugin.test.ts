@@ -42,11 +42,19 @@ describe("applyConfigHook", () => {
   it("injects the persisted cloud catalog when there is no provider entry", () => {
     const dir = withTempConfigDir()
     try {
-      persistModels({ models: { "GLM-5.3": { name: "GLM-5.3" }, "GLM-5.1": { name: "GLM-5.1" } } } as ProviderInfo)
+      persistModels({
+        models: {
+          "GLM-5.3": { name: "GLM-5.3" },
+          "DeepSeek-V4.1-Flash-1017": { name: "DeepSeek-V4.1-Flash-1017" },
+        },
+      } as ProviderInfo)
       const cfg: { provider?: Record<string, unknown> } = {}
       applyConfigHook(cfg)
       const entry = cfg.provider?.[PROVIDER_ID] as ProviderInfo
-      expect(Object.keys(entry.models ?? {}).sort()).toEqual(["GLM-5.1-DevEco", "GLM-5.3-DevEco"])
+      expect(Object.keys(entry.models ?? {}).sort()).toEqual([
+        "DeepSeek-V4.1-Flash-1017",
+        "GLM-5.3-DevEco",
+      ])
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

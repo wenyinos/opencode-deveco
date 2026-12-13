@@ -11,17 +11,22 @@ import {
 } from "./config.js"
 
 describe("model naming", () => {
-  it("exposes the Huawei-deployed names and maps them back to wire ids", () => {
-    expect(exposedModelId("GLM-5.1")).toBe("GLM-5.1-DevEco")
+  it("exposes the Huawei-deployed GLM name and leaves DeepSeek's wire id alone", () => {
     expect(exposedModelId("GLM-5.3")).toBe("GLM-5.3-DevEco")
-    expect(upstreamModelId("GLM-5.1-DevEco")).toBe("GLM-5.1")
     expect(upstreamModelId("GLM-5.3-DevEco")).toBe("GLM-5.3")
+    expect(exposedModelId("DeepSeek-V4.1-Flash-1017")).toBe("DeepSeek-V4.1-Flash-1017")
+    expect(upstreamModelId("DeepSeek-V4.1-Flash-1017")).toBe("DeepSeek-V4.1-Flash-1017")
+  })
+
+  it("keeps the retired GLM-5.1 alias working for old configs", () => {
+    expect(exposedModelId("GLM-5.1")).toBe("GLM-5.1-DevEco")
+    expect(upstreamModelId("GLM-5.1-DevEco")).toBe("GLM-5.1")
   })
 
   it("is idempotent for unknown models and already-mapped ids", () => {
-    expect(exposedModelId("GLM-5.1-DevEco")).toBe("GLM-5.1-DevEco")
-    expect(upstreamModelId("GLM-5.1")).toBe("GLM-5.1")
-    expect(exposedModelId("deepseek-v4-flash")).toBe("deepseek-v4-flash")
+    expect(exposedModelId("GLM-5.3-DevEco")).toBe("GLM-5.3-DevEco")
+    expect(upstreamModelId("GLM-5.3")).toBe("GLM-5.3")
+    expect(exposedModelId("mystery-model")).toBe("mystery-model")
   })
 })
 

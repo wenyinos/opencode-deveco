@@ -50,7 +50,7 @@ describe("model config projection", () => {
                     reasoning_effort: '{"level":["low","high","max"],"default":"high"}',
                   },
                   // Declares no efforts: the model must not gain variants.
-                  { model_id: "GLM-5.1", thinking_mode: "on" },
+                  { model_id: "Qwen3_5_397B_A17B_w8a8_single", thinking_mode: "on" },
                 ],
               },
             ],
@@ -66,11 +66,11 @@ describe("model config projection", () => {
       max: { reasoningEffort: "max" },
     })
     expect(cfg.models?.["GLM-5.3"].options).toEqual({ reasoningEffort: "high" })
-    expect(cfg.models?.["GLM-5.1"].variants).toBeUndefined()
-    expect(cfg.models?.["GLM-5.1"].options).toBeUndefined()
+    expect(cfg.models?.["Qwen3_5_397B_A17B_w8a8_single"].variants).toBeUndefined()
+    expect(cfg.models?.["Qwen3_5_397B_A17B_w8a8_single"].options).toBeUndefined()
 
     expect(reasoningLevelsFromConfig("GLM-5.3")).toEqual(["low", "high", "max"])
-    expect(reasoningLevelsFromConfig("GLM-5.1")).toBeNull()
+    expect(reasoningLevelsFromConfig("Qwen3_5_397B_A17B_w8a8_single")).toBeNull()
   })
 
   it("reports no declared levels when nothing is cached", () => {

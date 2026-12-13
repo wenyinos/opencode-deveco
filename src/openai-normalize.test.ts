@@ -139,22 +139,28 @@ describe("normalizeOpenAIMaxTokens", () => {
 
 describe("normalizeOpenAIOutputLimit", () => {
   it("clamps GLM output caps to the channel's 32K", () => {
-    const r = normalizeOpenAIOutputLimit({ model: "GLM-5.1", max_tokens: 131_072 })
+    const r = normalizeOpenAIOutputLimit({ model: "GLM-5.3", max_tokens: 131_072 })
     expect(r.changed).toBe(true)
     expect(r.body.max_tokens).toBe(32_000)
+  })
+
+  it("clamps DeepSeek output caps to the channel's 131,072", () => {
+    const r = normalizeOpenAIOutputLimit({ model: "DeepSeek-V4.1-Flash-1017", max_tokens: 200_000 })
+    expect(r.changed).toBe(true)
+    expect(r.body.max_tokens).toBe(131_072)
   })
 
   it("leaves smaller caps, unknown models and absent caps untouched", () => {
     const small = { model: "GLM-5.3", max_tokens: 32_000 }
     expect(normalizeOpenAIOutputLimit(small).body).toBe(small)
-    const hidden = { model: "deepseek-v4-flash", max_tokens: 200_000 }
-    expect(normalizeOpenAIOutputLimit(hidden).body).toBe(hidden)
-    const absent = { model: "GLM-5.1" }
+    const unknown = { model: "mystery-model", max_tokens: 200_000 }
+    expect(normalizeOpenAIOutputLimit(unknown).body).toBe(unknown)
+    const absent = { model: "GLM-5.3" }
     expect(normalizeOpenAIOutputLimit(absent).body).toBe(absent)
   })
 
   it("runs after the max_completion_tokens alias is rewritten", () => {
-    const r = normalizeOpenAIChatBody({ model: "GLM-5.1", max_completion_tokens: 100_000 })
+    const r = normalizeOpenAIChatBody({ model: "GLM-5.3", max_completion_tokens: 100_000 })
     expect(r.body.max_tokens).toBe(32_000)
     expect("max_completion_tokens" in r.body).toBe(false)
   })
@@ -305,7 +311,7 @@ describe("normalizeOpenAIReasoningEffort against a cached model config", () => {
                     thinking_mode: "on",
                     reasoning_effort: '{"level":["low","high","max"],"default":"high"}',
                   },
-                  { model_id: "GLM-5.1", thinking_mode: "on" },
+                  { model_id: "Qwen3_5_397B_A17B_w8a8_single", thinking_mode: "on" },
                 ],
               },
             ],
@@ -331,7 +337,10 @@ describe("normalizeOpenAIReasoningEffort against a cached model config", () => {
 
   it("keeps the none/off path for a model that declares no tiers", async () => {
     await primeConfig()
-    const r = normalizeOpenAIReasoningEffort({ model: "GLM-5.1", reasoning_effort: "off" })
+    const r = normalizeOpenAIReasoningEffort({
+      model: "Qwen3_5_397B_A17B_w8a8_single",
+      reasoning_effort: "off",
+    })
     expect(r.changed).toBe(true)
     expect("reasoning_effort" in r.body).toBe(false)
     expect(r.body.thinking).toEqual({ type: "disabled" })
