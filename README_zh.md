@@ -209,15 +209,17 @@ opencode run "say hi" -m deveco/GLM-5.3-DevEco # 通过代理发真实请求
 
 ### 关于渠道模型
 
-DevEco 渠道当前公开两个模型。GLM-5.3 是昇腾量化部署版本，不是智谱公版权重：
+DevEco 渠道当前公开两个模型，均为昇腾部署：
 
 | 对外模型 | 渠道模型 | 参数量 | 权重体积 | 量化 |
 |---|---|---:|---:|---|
 | `GLM-5.3-DevEco` | [`Eco-Tech/GLM-5.3-w8a8c8`](https://www.modelscope.cn/models/Eco-Tech/GLM-5.3-w8a8c8) | 755.71B | 约 764 GB | W8A8C8：INT8 权重（per-channel）、INT8 激活（per-token 动态）、INT8 KV Cache（per-tile 128） |
-| `DeepSeek-V4.1-Flash-1017` | DeepSeek 4.1 Flash (1017) | — | — | W8A8 clone 部署 |
+| `DeepSeek-V4.1-Flash-1017` | [`YDJaken/DeepSeek-V4.1-Flash-1017-w8a8`](https://www.modelscope.cn/models/YDJaken/DeepSeek-V4.1-Flash-1017-w8a8) | 771.32B（基座 552B MoE） | 仓库约 743 GB / 转换后约 489 GB | W4 权重 / W8 激活：int4 专家权重按 int8 `[out/2, in]` 打包，per-channel 对称 scale，`scale_bias` 做零点补偿 |
 
 - GLM-5.3 用 msModelSlim + QuaRot，在 Atlas A2/A3 上通过 vLLM-Ascend 验证；ModelScope 仓库为 MIT License，原始权重遵循 ZhipuAI 仓库条款。
-- DeepSeek-V4.1-Flash-1017 声明支持文本/图片/视频输入，上下文 1,048,576 tokens、最大输出 131,072 tokens，思考档位 `low` / `high` / `max`（默认 `high`）。
+- DeepSeek-V4.1-Flash-1017 是官方 `deepseek-ai/DeepSeek-V4.1-Flash-1017`（552B MoE、原生 1M 上下文、图文多模态）的社区 w8a8 二次量化版本，面向昇腾 910B/910C 等显存受限平台。模型卡标注 771.32B 参数、Apache-2.0，仓库约 743 GB、转换后约 489 GB；量化保真度尚无系统性公开评测。DevEco 的 `modelConfig` 另外声明支持视频输入，上下文 1,048,576 tokens、最大输出 131,072 tokens，思考档位 `low` / `high` / `max`（默认 `high`）。
+- 模型卡的昇腾部署说明：int4 专家权重每卡约 35 GB，单卡 KV Cache 从 2.85 GiB 提升到 10.84 GiB，1M token 口径下最大并发最高提升 4.29 倍。
+- 模型卡给出的基座基准：DeepSWE v1.1 77.0、Terminal-Bench 4.0 42.3、Apex Bench v1.1 72.1。
 - GLM 的 170,000 / 32,000 来自 DevEco 的 `modelConfig`，不是模型卡。
 - **GLM-5.1 已下线**：2026-12-13 从 `modelConfig` 移除。旧 id 仍保留兼容映射，但上游已不再提供服务。
 

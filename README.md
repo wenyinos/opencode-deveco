@@ -231,16 +231,18 @@ opencode run "say hi" -m deveco/GLM-5.3-DevEco # real request through the proxy
 
 ### About the channel models
 
-The DevEco channel currently exposes two public models. GLM-5.3 is an
-Ascend-quantized deployment, not the public Zhipu checkpoint:
+The DevEco channel currently exposes two public models, both deployed on
+Ascend:
 
 | Exposed id | Channel model | Params | Weights | Quantization |
 |---|---|---:|---:|---|
 | `GLM-5.3-DevEco` | [`Eco-Tech/GLM-5.3-w8a8c8`](https://www.modelscope.cn/models/Eco-Tech/GLM-5.3-w8a8c8) | 755.71B | ~764 GB | W8A8C8: INT8 weight (per-channel), INT8 activation (per-token dynamic), INT8 KV cache (per-tile 128) |
-| `DeepSeek-V4.1-Flash-1017` | DeepSeek 4.1 Flash (1017) | — | — | W8A8 clone deployment |
+| `DeepSeek-V4.1-Flash-1017` | [`YDJaken/DeepSeek-V4.1-Flash-1017-w8a8`](https://www.modelscope.cn/models/YDJaken/DeepSeek-V4.1-Flash-1017-w8a8) | 771.32B (base 552B MoE) | ~743 GB repo / ~489 GB after conversion | W4 weights / W8 activations: int4 experts packed as int8 `[out/2, in]`, per-channel symmetric scale, `scale_bias` zero-point compensation |
 
 - GLM-5.3 uses msModelSlim + QuaRot and is validated with vLLM-Ascend on Atlas A2/A3. Its ModelScope repository is MIT-licensed; the original weights keep the ZhipuAI repository terms.
-- DeepSeek-V4.1-Flash-1017 advertises text/image/video input, 1,048,576 context tokens and 131,072 output tokens, with `low` / `high` / `max` reasoning tiers (default `high`).
+- DeepSeek-V4.1-Flash-1017 is a community w8a8 quantization of the official `deepseek-ai/DeepSeek-V4.1-Flash-1017` (552B MoE, native 1M context, text+image input), targeting Ascend 910B/910C. The card reports 771.32B checkpoint parameters, ~743 GB repo / ~489 GB after conversion, and Apache-2.0; quantization fidelity has not been systematically published. The channel's `modelConfig` additionally declares video input, 1,048,576 context tokens and 131,072 output tokens, with `low` / `high` / `max` reasoning tiers (default `high`).
+- The card's Ascend notes: int4 expert weights are ~35 GB per card, KV cache per card rises from 2.85 GiB to 10.84 GiB, and 1M-token max concurrency improves up to 4.29×.
+- The card's base-model benchmarks: DeepSWE v1.1 77.0, Terminal-Bench 4.0 42.3, Apex Bench v1.1 72.1.
 - The 170,000 / 32,000 GLM values come from DevEco's `modelConfig`, not from the model card.
 - **GLM-5.1 is retired**: it disappeared from `modelConfig` on 2026-12-13. The legacy id still maps for old configs, but requests are no longer served.
 
