@@ -5,6 +5,7 @@
 // specifics; focuses on OpenAI Chat Completions format used by DevEco.
 
 import { contextOverflowMessage } from "./context-overflow.js"
+import { classifyUpstreamError, type ClassifiedUpstreamError } from "./upstream-error.js"
 
 // ─── Types ───────────────────────────────────────────────────
 
@@ -468,6 +469,13 @@ class ContextOverflowStreamError extends Error {
   }
 }
 
+class UpstreamStreamError extends Error {
+  constructor(readonly classified: ClassifiedUpstreamError) {
+    super(classified.message)
+    this.name = "UpstreamStreamError"
+  }
+}
+
 function createState(model: string): StreamState {
   return {
     queue: [],
@@ -546,6 +554,16 @@ export function openaiChatStreamToAnthropic(
           emitContextOverflow(state, controller, encoder, err.message)
           return
         }
+        if (err instanceof UpstreamStreamError) {
+          emitClassifiedError(
+            state,
+            controller,
+            encoder,
+            err.classified.type,
+            err.classified.message,
+          )
+          return
+        }
         emitError(state, controller, encoder, err)
         return
       }
@@ -595,10 +613,11 @@ function emitError(
   }
 }
 
-function emitContextOverflow(
+function emitClassifiedError(
   state: StreamState,
   controller: ReadableStreamDefaultController,
   encoder: TextEncoder,
+  type: "invalid_request_error" | "rate_limit_error",
   message: string,
 ): void {
   try {
@@ -608,10 +627,7 @@ function emitContextOverflow(
       encoder.encode(
         formatSse("error", {
           type: "error",
-          error: {
-            type: "invalid_request_error",
-            message: `Prompt is too long: ${message}`,
-          },
+          error: { type, message },
         }),
       ),
     )
@@ -619,6 +635,21 @@ function emitContextOverflow(
   } catch {
     /* consumer already gone; no output possible */
   }
+}
+
+function emitContextOverflow(
+  state: StreamState,
+  controller: ReadableStreamDefaultController,
+  encoder: TextEncoder,
+  message: string,
+): void {
+  emitClassifiedError(
+    state,
+    controller,
+    encoder,
+    "invalid_request_error",
+    `Prompt is too long: ${message}`,
+  )
 }
 
 // ─── Stream internals ────────────────────────────────────────
@@ -731,6 +762,8 @@ function processChunk(chunk: OpenAIChatStreamChunk, state: StreamState): void {
   if (chunk.error) {
     const overflow = contextOverflowMessage(chunk)
     if (overflow) throw new ContextOverflowStreamError(overflow)
+    const classified = classifyUpstreamError(chunk)
+    if (classified) throw new UpstreamStreamError(classified)
     throw new Error(typeof chunk.error.message === "string" ? chunk.error.message : "Upstream stream error")
   }
 

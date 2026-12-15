@@ -62,6 +62,7 @@ opencode 已发布的二进制**不加载外部插件的 auth hooks**。实际�
 - 对外模型 id 是 `GLM-5.3-DevEco` 和 `DeepSeek-V4.1-Flash-1017`(华为部署的 GLM 变体 + DeepSeek wire id);上游 wire 对 GLM 用 `GLM-5.3`(不是 `glm-5`),DeepSeek 保持原 id。DeepSeek 渠道权重为 `YDJaken/DeepSeek-V4.1-Flash-1017-w8a8` 社区量化(771.32B 检查点、基座 552B MoE、Apache-2.0)。GLM-5.1 已于 2026-12-13 从 `modelConfig` 移除,旧 `GLM-5.1`/`GLM-5.1-DevEco` 仅保留兼容映射,不再对外列出
 - 渠道声明上限:GLM-5.3 为 170K context / 32K output;DeepSeek-V4.1-Flash-1017 为 1,048,576 / 131,072;视觉兜底 Qwen3_5_397B_A17B_w8a8_single 为 32K / 8K。`/v2/models` 暴露 `context_length`/`max_output_tokens`,`openai-normalize.ts` 会按模型把 `max_tokens` clamp 到输出上限;静态兜底 `DEVECO_MODEL_LIMITS` 必须与渠道一致(保留 GLM-5.1 旧条目仅为兼容旧请求)
 - 上下文溢出:流式为 HTTP 200 + SSE `event: error`,`error.type=OverLimitRequestBody`、`error.code="400"`;非流式为 HTTP 400 同形错误。`context-overflow.ts` 统一改写成 `context_length_exceeded` / `invalid_request_error`(仅有本地化文案时补一句客户端认识的英文),否则客户端只看到 UnknownError、不会自动 compact。OpenAI 路径逐行改写 SSE,Anthropic 路径发 `invalid_request_error` 错误事件
+- 网关错误分类:`InvalidModel` → `model_not_found`/`invalid_request_error`;`QueueCapacityExceeded` → `rate_limit_exceeded`/`rate_limit_error`;`CreditExhausted`/`insufficient_credit` → `insufficient_credit`。`upstream-error.ts` 负责 OpenAI 流式/非流式和 Anthropic 路径的改写;保留网关原文,原始 JSON/堆栈不当作消息
 - **`tool_choice` 是枚举**,只收 `"auto"|"none"|"required"`。发 OpenAI 对象形式会让整个请求 400;指定某工具靠 `"required"` + 收窄 `tools` 模拟
 - **服务端按 (`Session-Id`, `Chat-Id`) 维护轮次状态**,每轮结束 POST `exitSessionQueue` 释放槽位(等待上限 3s);Chat-Id 以对话**首条 user 消息**为键(不是 `messages[0]`——那是 system prompt,易变会话会疯狂新开上游 session),`DEVECO_SESSION_KEY_MODE=system-first` 恢复旧行为;客户端可用 `x-session-id` 等头显式固定
 - 聊天用**空闲超时**(沉默 120s 才断,`UPSTREAM_IDLE_TIMEOUT_MS`),不能用总时长超时——`AbortSignal.timeout` 会掐断已在流的请求,长对话必然误伤;登录/token 接口是普通 20s 超时
@@ -78,8 +79,9 @@ opencode 已发布的二进制**不加载外部插件的 auth hooks**。实际�
 - `network-error.ts` — 登录网络失败的可操作提示(DNS/代理/TLS)
 - `upstream-limit.ts` — 上游明确长度错误的渠道上限提示(400/413;GLM 的 403 ModelServiceError 不强行归因)
 - `context-overflow.ts` — DevEco `OverLimitRequestBody`/本地化上限文案的识别与标准错误改写(SSE 行、非流式 body、Anthropic 错误事件)
+- `upstream-error.ts` — 网关 `InvalidModel`/`QueueCapacityExceeded`/credit 错误分类与标准错误改写
 - `openai-normalize.ts` — OpenAI 请求规范化
-- `models.ts` — 动态模型列表(GET `/codeGenie/modelConfig`)+ `config.ts` 中 `DEVECO_DEFAULTS` 静态兜底,缓存 1 小时;登录成功后 `resetModelCache()`
+- `models.ts` — 动态模型列表(GET `/codeGenie/modelConfig`)+ `config.ts` 中 `DEVECO_DEFAULTS` 静态兜底,缓存 1 小时;单飞刷新,失败时保留上次成功目录并冷却 30s,仅从未成功过才回退静态兜底;登录成功后 `resetModelCache()`
 - `config.ts` — 全部常量(端点、端口、token 生命周期、并发/队列默认值)+ 极简 logger(`DEVECO_LOG_LEVEL` 控制级别,info→stdout,warn/error→stderr)
 - `scripts/` — Windows/Linux/macOS 自启动脚本(npm 包会随 `files` 一并发布)
 

@@ -351,6 +351,48 @@ describe("openaiChatStreamToAnthropic", () => {
     expect(out).not.toContain("OverLimitRequestBody")
   })
 
+  it("maps credit and queue stream errors to Anthropic error types", async () => {
+    const cases = [
+      {
+        payload: {
+          type: "error",
+          error: {
+            type: "CreditExhausted",
+            code: "insufficient_credit",
+            message: "积分已耗尽，请充值后继续使用 (insufficient_credit)",
+          },
+        },
+        type: "invalid_request_error",
+        message: "积分已耗尽",
+      },
+      {
+        payload: {
+          type: "error",
+          error: {
+            type: "QueueCapacityExceeded",
+            code: "429",
+            message: "Queue capacity exceeded (Current length: 100+). Please retry later.",
+          },
+        },
+        type: "rate_limit_error",
+        message: "Queue capacity exceeded",
+      },
+    ]
+    for (const item of cases) {
+      const encoder = new TextEncoder()
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(item.payload)}\n\n`))
+          controller.close()
+        },
+      })
+      const out = await drain(openaiChatStreamToAnthropic(body, "m"))
+      expect(out).toContain("event: error")
+      expect(out).toContain(`"type":"${item.type}"`)
+      expect(out).toContain(item.message)
+    }
+  })
+
   it("pings the idle watchdog on every upstream chunk", async () => {
     const encoder = new TextEncoder()
     const body = new ReadableStream<Uint8Array>({

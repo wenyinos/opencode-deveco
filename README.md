@@ -369,6 +369,17 @@ Long Claude Code sessions used to break after a few rounds; the fixes for that
 and for login are the recent bulk of the work. `git log` has the reasoning
 behind each.
 
+- **Gateway errors are classified** — `InvalidModel` becomes
+  `model_not_found` (`invalid_request_error`), `QueueCapacityExceeded` becomes
+  `rate_limit_exceeded` (`rate_limit_error`), and `CreditExhausted` /
+  `insufficient_credit` becomes `insufficient_credit`. This applies to OpenAI
+  and Anthropic, stream and non-stream. The gateway prose is preserved, while
+  raw JSON or stack traces are never used as the message.
+- **Model catalog refresh is resilient** — if a refresh fails, the proxy keeps
+  the last known catalog instead of dropping to static defaults, shares one
+  in-flight refresh between concurrent callers, and waits 30 s before retrying
+  to avoid hammering the gateway. The plugin's background refresh now logs
+  failures instead of swallowing them.
 - **Session ids are normalized for the gateway** — ZCode sends a 36-character
   UUID in `x-session-id`; DevEco rejects a `Session-Id` longer than 32
   characters. The proxy now compacts UUIDs (and hashes anything longer) to a

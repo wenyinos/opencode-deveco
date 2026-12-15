@@ -65,6 +65,11 @@ import {
   rewriteContextOverflowBody,
   rewriteContextOverflowSseLine,
 } from "./context-overflow.js"
+import {
+  classifyUpstreamErrorFromBody,
+  rewriteUpstreamErrorBody,
+  rewriteUpstreamErrorSseLine,
+} from "./upstream-error.js"
 
 const DEVECO_ORIGIN = new URL(DEVECO_API_BASE).origin // https://cn.devecostudio.huawei.com
 const DEVECO_API_PREFIX = new URL(DEVECO_API_BASE).pathname.replace(/\/$/, "") // /sse/codeGenie/maas/v2
@@ -1096,6 +1101,7 @@ export class DevEcoProxy {
       }
 
       responseToPipe = await this.annotateLimitError(responseToPipe, upstreamModel)
+      responseToPipe = await this.normalizeUpstreamError(responseToPipe)
       // `clientGone`, not the merged signal: only a hang-up should demote the
       // log line, while an upstream idle timeout must stay an error.
       await this.pipeResponse(
@@ -1278,14 +1284,22 @@ export class DevEcoProxy {
       log.error(`anthropic upstream error: HTTP ${upstream.status}`, { body: errText.slice(0, 200) })
       const limitHint = describeUpstreamLimitError(upstream.status, errText, upstreamModel)
       const overflow = contextOverflowMessageFromBody(errText)
+      const classified = overflow ? null : classifyUpstreamErrorFromBody(errText)
+      const errorType = overflow || classified?.kind === "credit" || classified?.kind === "model"
+        ? "invalid_request_error"
+        : classified?.kind === "queue"
+          ? "rate_limit_error"
+          : "api_error"
+      const baseMessage = overflow
+        ? `Prompt is too long: ${overflow}`
+        : classified
+          ? classified.message
+          : `Upstream returned HTTP ${upstream.status}: ${errText.slice(0, 500)}`
       return this.json(res, upstream.status, {
         type: "error",
         error: {
-          type: overflow ? "invalid_request_error" : "api_error",
-          message: overflow
-            ? `Prompt is too long: ${overflow}` + (limitHint ? `\n\n${limitHint}` : "")
-            : `Upstream returned HTTP ${upstream.status}: ${errText.slice(0, 500)}` +
-              (limitHint ? `\n\n${limitHint}` : ""),
+          type: errorType,
+          message: baseMessage + (limitHint ? `\n\n${limitHint}` : ""),
         },
       })
     }
@@ -1384,6 +1398,31 @@ export class DevEcoProxy {
     })
   }
 
+  /**
+   * Rewrite DevEco's non-standard gateway failures (invalid model, queue full,
+   * credit exhaustion) into the error shapes OpenAI-compatible clients expect.
+   * Only JSON error responses are inspected; a clone keeps unrelated responses
+   * untouched.
+   */
+  private async normalizeUpstreamError(upstream: Response): Promise<Response> {
+    if (upstream.status < 400) return upstream
+    const contentType = upstream.headers.get("content-type") ?? ""
+    if (!contentType.toLowerCase().includes("json")) return upstream
+    let text: string
+    try {
+      text = await upstream.clone().text()
+    } catch {
+      return upstream
+    }
+    const rewritten = rewriteUpstreamErrorBody(text)
+    if (!rewritten) return upstream
+    log.warn("proxy: classified upstream error", { status: upstream.status })
+    return new Response(rewritten, {
+      status: upstream.status,
+      headers: { "Content-Type": contentType || "application/json" },
+    })
+  }
+
   private async pipeResponse(
     upstream: Response,
     res: http.ServerResponse,
@@ -1436,13 +1475,19 @@ export class DevEcoProxy {
           if (lines.length) {
             writePayload(
               Buffer.from(
-                lines.map((line) => rewriteContextOverflowSseLine(line)).join("\n") + "\n",
+                lines
+                  .map((line) => rewriteUpstreamErrorSseLine(rewriteContextOverflowSseLine(line)))
+                  .join("\n") + "\n",
               ),
             )
           }
         }
         if (sseDecoder && ssePending) {
-          writePayload(Buffer.from(rewriteContextOverflowSseLine(ssePending)))
+          writePayload(
+            Buffer.from(
+              rewriteUpstreamErrorSseLine(rewriteContextOverflowSseLine(ssePending)),
+            ),
+          )
         }
       } catch (err) {
         // The response head is already on the wire, so this can't become an

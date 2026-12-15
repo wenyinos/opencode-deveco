@@ -377,7 +377,9 @@ function buildAuthedFetch(
     const initForFetch: RequestInit = { ...init, headers }
     if (bodyForFetch !== undefined) initForFetch.body = bodyForFetch
 
-    void getDevecoProviderConfig(current.access ?? "").catch(() => {})
+    void getDevecoProviderConfig(current.access ?? "").catch((err) => {
+      log.warn("background model refresh failed", { error: String(err) })
+    })
 
     const directToUpstream = !isProxyUrl(requestInput)
     const token = current.access ?? ""

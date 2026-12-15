@@ -855,6 +855,102 @@ describe("DevEcoProxy integration", () => {
     expect(body.error.message).toContain("maximum context length")
   })
 
+  it("normalizes a DevEco InvalidModel response for OpenAI clients", async () => {
+    const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
+    await new JsonTokenStore().save(fresh)
+    const p = await startProxy()
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes("127.0.0.1")) return originalFetch(input, init)
+      if (url.includes("jwToken/check")) {
+        return new Response(
+          JSON.stringify({
+            status: true,
+            userInfo: { accessToken: "mock-at", refreshToken: "mock-rt", nationalCode: "CN", realName: true },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )
+      }
+      if (url.includes("/chat/completions")) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                "The current model request failed or has been retired. Please update or restart the application and switch to another model to retry.",
+              type: "InvalidModel",
+              code: "403",
+            },
+          }),
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        )
+      }
+      if (url.includes("exitSessionQueue")) return new Response("ok", { status: 200 })
+      return new Response("{}", { status: 404 })
+    }) as typeof fetch
+
+    const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "GLM-5.3-DevEco", messages: [{ role: "user", content: "hi" }] }),
+    })
+    expect(res.status).toBe(403)
+    const body = (await res.json()) as { error: { type: string; code: string; message: string } }
+    expect(body.error.type).toBe("invalid_request_error")
+    expect(body.error.code).toBe("model_not_found")
+    expect(body.error.message).toContain("current model request failed")
+  })
+
+  it("normalizes a streamed CreditExhausted error for OpenAI clients", async () => {
+    const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
+    await new JsonTokenStore().save(fresh)
+    const p = await startProxy()
+
+    const credit = {
+      type: "error",
+      error: {
+        type: "CreditExhausted",
+        code: "insufficient_credit",
+        message: "积分已耗尽，请充值后继续使用 (insufficient_credit)",
+      },
+    }
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes("127.0.0.1")) return originalFetch(input, init)
+      if (url.includes("jwToken/check")) {
+        return new Response(
+          JSON.stringify({
+            status: true,
+            userInfo: { accessToken: "mock-at", refreshToken: "mock-rt", nationalCode: "CN", realName: true },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )
+      }
+      if (url.includes("/chat/completions")) {
+        return new Response(`event: error\ndata: ${JSON.stringify(credit)}\n\n`, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        })
+      }
+      if (url.includes("exitSessionQueue")) return new Response("ok", { status: 200 })
+      return new Response("{}", { status: 404 })
+    }) as typeof fetch
+
+    const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "GLM-5.3-DevEco",
+        messages: [{ role: "user", content: "hi" }],
+        stream: true,
+      }),
+    })
+    const text = await res.text()
+    expect(text).toContain('"code":"insufficient_credit"')
+    expect(text).toContain('"type":"invalid_request_error"')
+    expect(text).not.toContain("CreditExhausted")
+  })
+
   it("sends the gateway task/session/client headers and mirrors them on exit", async () => {
     const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
     await new JsonTokenStore().save(fresh)

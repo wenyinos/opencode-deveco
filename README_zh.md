@@ -362,6 +362,8 @@ export ANTHROPIC_MODEL=GLM-5.3-DevEco
 
 Claude Code 长会话跑几轮就报错的问题，以及登录相关的修复，是近期的主要工作。每一项的来龙去脉见 `git log`。
 
+- **网关错误已分类** —— `InvalidModel` 归一化为 `model_not_found`（`invalid_request_error`），`QueueCapacityExceeded` 归一化为 `rate_limit_exceeded`（`rate_limit_error`），`CreditExhausted` / `insufficient_credit` 统一为 `insufficient_credit`。OpenAI 与 Anthropic、流式与非流式都适用；保留网关原文，不把原始 JSON 或堆栈当作错误消息。
+- **模型目录刷新更可靠** —— 刷新失败时保留上一次成功获取的目录，而不是退回静态兜底；并发调用共享同一次刷新请求；失败后冷却 30 秒再重试，避免反复冲击网关。插件路径的后台刷新失败现在会记录日志，不再静默吞掉。
 - **会话 ID 会归一化** —— ZCode 在 `x-session-id` 里发 36 位带连字符 UUID，而上游要求 `Session-Id` 不超过 32 位；代理现在把 UUID 压成 32 位（更长的 ID 做稳定哈希），ZCode 和 opencode 都能正常用。
 - **模型目录已跟进当前渠道** —— GLM-5.1 已于 2026-12-13 从 DevEco 的 `modelConfig` 移除。静态兜底现在列出 `GLM-5.3-DevEco` 和 `DeepSeek-V4.1-Flash-1017`（1,048,576 上下文 / 131,072 输出），`small_model` 默认改为 `GLM-5.3`。旧 GLM-5.1 id 仍保留兼容映射，但不再对外展示。
 - **模型对外使用 DevEco 专用名** —— 模型列表和注入的目录统一用 `GLM-5.3-DevEco`，明确这是华为部署的版本而不是智谱公版；DeepSeek 保持 wire id `DeepSeek-V4.1-Flash-1017`。旧的裸 GLM id 仍作为兼容别名接受，转发时仍用上游 id。

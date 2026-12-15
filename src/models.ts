@@ -208,18 +208,23 @@ async function fetchModelsFromAPI(accessToken: string): Promise<FetchedModels> {
 let cachedConfig: ProviderInfo | null = null
 let cachedConfigAt = 0
 let cachedTaskDefaultModelMap: Record<string, string> | null = null
+let refreshInFlight: Promise<void> | null = null
+let lastRefreshFailedAt = 0
+let refreshGeneration = 0
 
 /** Cache TTL in ms — after this, the next request re-fetches from the API. */
 const CACHE_TTL_MS = 60 * 60 * 1000 // 1 hour
 
+/** A failed refresh keeps the last known catalog and waits before retrying. */
+const REFRESH_RETRY_COOLDOWN_MS = 30 * 1000
+
 /**
  * Returns the DevEco provider config. Tries the dynamic API first (cached on
- * success), and falls back to the static defaults on any failure.
+ * success), and keeps the last known catalog when a refresh fails. Falls back
+ * to the static defaults only when nothing has ever been fetched.
  */
 export async function getDevecoProviderConfig(accessToken: string): Promise<ProviderInfo> {
   if (cachedConfig && Date.now() - cachedConfigAt < CACHE_TTL_MS) return cachedConfig
-  // Expired or missing — clear so a failed fetch doesn't return stale data forever.
-  cachedConfig = null
 
   // Keep this semantic intentionally: upstream puts the vision-only model
   // (tool_call: none) into task_default_model_map.blacklist, so
@@ -228,27 +233,52 @@ export async function getDevecoProviderConfig(accessToken: string): Promise<Prov
   // (src/vision-routing.ts), so no blacklist change is needed.
   const defaultBlacklist =
     DEVECO_DEFAULTS.taskDefaultModelMap.blacklist?.split(",") ?? []
+  const fallback = () => filterBlacklist({ ...DEVECO_DEFAULTS.provider.models }, defaultBlacklist)
 
-  try {
-    const { models, taskDefaultModelMap } = await fetchModelsFromAPI(accessToken)
-
-    if (!models || Object.keys(models).length === 0) {
-      log.warn("API returned empty models, using defaults")
-      return filterBlacklist({ ...DEVECO_DEFAULTS.provider.models }, defaultBlacklist)
-    }
-
-    cachedConfig = filterBlacklist(
-      models,
-      taskDefaultModelMap?.blacklist?.split(",") ?? [],
-    )
-    cachedConfigAt = Date.now()
-    cachedTaskDefaultModelMap = taskDefaultModelMap ?? DEVECO_DEFAULTS.taskDefaultModelMap
-    persistModels(cachedConfig, cachedTaskDefaultModelMap)
-    return cachedConfig
-  } catch (err) {
-    log.warn("failed to fetch models, using defaults", { error: String(err) })
-    return filterBlacklist({ ...DEVECO_DEFAULTS.provider.models }, defaultBlacklist)
+  // A concurrent refresh already owns the network call; share its result.
+  if (refreshInFlight) {
+    await refreshInFlight
+    return cachedConfig ?? fallback()
   }
+
+  // Do not hammer the gateway after a failure; keep serving the last catalog.
+  if (lastRefreshFailedAt && Date.now() - lastRefreshFailedAt < REFRESH_RETRY_COOLDOWN_MS) {
+    return cachedConfig ?? fallback()
+  }
+
+  const generation = refreshGeneration
+  let task: Promise<void> = Promise.resolve()
+  task = (async () => {
+    try {
+      const { models, taskDefaultModelMap } = await fetchModelsFromAPI(accessToken)
+      if (!models || Object.keys(models).length === 0) {
+        throw new Error("model config returned no models")
+      }
+      if (generation !== refreshGeneration) return
+      cachedConfig = filterBlacklist(
+        models,
+        taskDefaultModelMap?.blacklist?.split(",") ?? [],
+      )
+      cachedConfigAt = Date.now()
+      cachedTaskDefaultModelMap = taskDefaultModelMap ?? DEVECO_DEFAULTS.taskDefaultModelMap
+      lastRefreshFailedAt = 0
+      persistModels(cachedConfig, cachedTaskDefaultModelMap)
+    } catch (err) {
+      if (generation !== refreshGeneration) return
+      lastRefreshFailedAt = Date.now()
+      log.warn(
+        cachedConfig
+          ? "failed to refresh models, keeping the last known catalog"
+          : "failed to fetch models, using defaults",
+        { error: String(err) },
+      )
+    } finally {
+      if (refreshInFlight === task) refreshInFlight = null
+    }
+  })()
+  refreshInFlight = task
+  await task
+  return cachedConfig ?? fallback()
 }
 
 /** Returns the cached task→model map (defaults until dynamic config is fetched). */
@@ -346,7 +376,10 @@ export function loadPersistedModels(): PersistedModels | null {
 
 /** Reset caches (used when the user re-logs in). */
 export function resetModelCache(): void {
+  refreshGeneration += 1
   cachedConfig = null
   cachedConfigAt = 0
   cachedTaskDefaultModelMap = null
+  refreshInFlight = null
+  lastRefreshFailedAt = 0
 }
