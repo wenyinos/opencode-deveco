@@ -377,6 +377,17 @@ describe("openaiChatStreamToAnthropic", () => {
         type: "rate_limit_error",
         message: "Queue capacity exceeded",
       },
+      {
+        payload: {
+          type: "error",
+          error: {
+            message:
+              "The model is currently under high demand. You are now in position 11 of the queue. Thank you for your patience.",
+          },
+        },
+        type: "rate_limit_error",
+        message: "position 11 of the queue",
+      },
     ]
     for (const item of cases) {
       const encoder = new TextEncoder()

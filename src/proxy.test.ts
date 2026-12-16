@@ -951,6 +951,268 @@ describe("DevEcoProxy integration", () => {
     expect(text).not.toContain("CreditExhausted")
   })
 
+  it("waits through a pre-content queue notice and retries with the same turn ids", async () => {
+    const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
+    await new JsonTokenStore().save(fresh)
+    const p = await startProxy()
+    const oldRetry = process.env.DEVECO_QUEUE_RETRY_MS
+    const oldMax = process.env.DEVECO_QUEUE_WAIT_MAX_SEC
+    process.env.DEVECO_QUEUE_RETRY_MS = "5"
+    process.env.DEVECO_QUEUE_WAIT_MAX_SEC = "2"
+    try {
+      const queue = `event: error\ndata: ${JSON.stringify({
+        error: {
+          message:
+            "The model is currently under high demand. You are now in position 91 of the queue. Thank you for your patience.",
+        },
+      })}\n\n`
+      const content = `data: ${JSON.stringify({
+        id: "c1",
+        model: "m",
+        choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }],
+      })}\n\n`
+      const chatHeaders: Array<Record<string, string>> = []
+      let chatCalls = 0
+      let exitCalls = 0
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+        if (url.includes("127.0.0.1")) return originalFetch(input, init)
+        if (url.includes("jwToken/check")) {
+          return new Response(
+            JSON.stringify({
+              status: true,
+              userInfo: { accessToken: "mock-at", refreshToken: "mock-rt", nationalCode: "CN", realName: true },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          )
+        }
+        if (url.includes("exitSessionQueue")) {
+          exitCalls += 1
+          return new Response("ok", { status: 200 })
+        }
+        if (url.includes("/chat/completions")) {
+          chatCalls += 1
+          const seen: Record<string, string> = {}
+          new Headers(init?.headers).forEach((value, key) => {
+            seen[key] = value
+          })
+          chatHeaders.push(seen)
+          return new Response(chatCalls === 1 ? queue : content, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          })
+        }
+        return new Response("{}", { status: 404 })
+      }) as typeof fetch
+
+      const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "GLM-5.3-DevEco",
+          messages: [{ role: "user", content: "hi" }],
+          stream: true,
+        }),
+      })
+      expect(res.status).toBe(200)
+      const text = await res.text()
+      expect(text).toContain('"content":"ok"')
+      expect(text).not.toContain("position 91")
+      expect(text).not.toContain("high demand")
+      expect(text).toContain(": queue-waiting")
+      expect(chatCalls).toBe(2)
+      expect(chatHeaders[0]["x-deveco-task"]).toBe(chatHeaders[1]["x-deveco-task"])
+      expect(chatHeaders[0]["chat-id"]).toBe(chatHeaders[1]["chat-id"])
+      expect(chatHeaders[0]["session-id"]).toBe(chatHeaders[1]["session-id"])
+      await vi.waitFor(() => expect(exitCalls).toBe(1), { timeout: 2000 })
+    } finally {
+      if (oldRetry === undefined) delete process.env.DEVECO_QUEUE_RETRY_MS
+      else process.env.DEVECO_QUEUE_RETRY_MS = oldRetry
+      if (oldMax === undefined) delete process.env.DEVECO_QUEUE_WAIT_MAX_SEC
+      else process.env.DEVECO_QUEUE_WAIT_MAX_SEC = oldMax
+    }
+  })
+
+  it("returns 429 with Retry-After when a non-stream queue wait times out", async () => {
+    const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
+    await new JsonTokenStore().save(fresh)
+    const p = await startProxy()
+    const oldMax = process.env.DEVECO_QUEUE_WAIT_MAX_SEC
+    process.env.DEVECO_QUEUE_WAIT_MAX_SEC = "0"
+    try {
+      let chatCalls = 0
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+        if (url.includes("127.0.0.1")) return originalFetch(input, init)
+        if (url.includes("jwToken/check")) {
+          return new Response(
+            JSON.stringify({
+              status: true,
+              userInfo: { accessToken: "mock-at", refreshToken: "mock-rt", nationalCode: "CN", realName: true },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          )
+        }
+        if (url.includes("exitSessionQueue")) return new Response("ok", { status: 200 })
+        if (url.includes("/no-stream/chat/completions")) {
+          chatCalls += 1
+          return new Response(
+            JSON.stringify({
+              error: {
+                message:
+                  "The model is currently under high demand. You are now in position 7 of the queue. Thank you for your patience.",
+              },
+            }),
+            { status: 429, headers: { "Content-Type": "application/json" } },
+          )
+        }
+        return new Response("{}", { status: 404 })
+      }) as typeof fetch
+
+      const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "GLM-5.3-DevEco",
+          messages: [{ role: "user", content: "hi" }],
+        }),
+      })
+      expect(res.status).toBe(429)
+      expect(res.headers.get("retry-after")).toBe("5")
+      const body = (await res.json()) as { error: { type: string; code: string; message: string } }
+      expect(body.error.type).toBe("rate_limit_error")
+      expect(body.error.code).toBe("queue_wait_timeout")
+      expect(body.error.message).toContain("position 7")
+      expect(chatCalls).toBe(1)
+    } finally {
+      if (oldMax === undefined) delete process.env.DEVECO_QUEUE_WAIT_MAX_SEC
+      else process.env.DEVECO_QUEUE_WAIT_MAX_SEC = oldMax
+    }
+  })
+
+  it("waits through a queue notice on the Anthropic streaming path", async () => {
+    const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
+    await new JsonTokenStore().save(fresh)
+    const p = await startProxy()
+    const oldRetry = process.env.DEVECO_QUEUE_RETRY_MS
+    const oldMax = process.env.DEVECO_QUEUE_WAIT_MAX_SEC
+    process.env.DEVECO_QUEUE_RETRY_MS = "5"
+    process.env.DEVECO_QUEUE_WAIT_MAX_SEC = "2"
+    try {
+      const queue = `event: error\ndata: ${JSON.stringify({
+        error: {
+          message:
+            "The model is currently under high demand. You are now in position 12 of the queue. Thank you for your patience.",
+        },
+      })}\n\n`
+      const content = `data: ${JSON.stringify({
+        id: "c1",
+        model: "m",
+        choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }],
+      })}\n\n`
+      let chatCalls = 0
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+        if (url.includes("127.0.0.1")) return originalFetch(input, init)
+        if (url.includes("jwToken/check")) {
+          return new Response(
+            JSON.stringify({
+              status: true,
+              userInfo: { accessToken: "mock-at", refreshToken: "mock-rt", nationalCode: "CN", realName: true },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          )
+        }
+        if (url.includes("exitSessionQueue")) return new Response("ok", { status: 200 })
+        if (url.includes("/chat/completions")) {
+          chatCalls += 1
+          return new Response(chatCalls === 1 ? queue : content, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          })
+        }
+        return new Response("{}", { status: 404 })
+      }) as typeof fetch
+
+      const res = await fetch(`http://127.0.0.1:${p.getPort()}/anthropic/v1/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({
+          model: "GLM-5.3-DevEco",
+          max_tokens: 32,
+          stream: true,
+          messages: [{ role: "user", content: "hi" }],
+        }),
+      })
+      expect(res.status).toBe(200)
+      const text = await res.text()
+      expect(text).toContain("message_start")
+      expect(text).toContain("content_block_delta")
+      expect(text).not.toContain("high demand")
+      expect(chatCalls).toBe(2)
+    } finally {
+      if (oldRetry === undefined) delete process.env.DEVECO_QUEUE_RETRY_MS
+      else process.env.DEVECO_QUEUE_RETRY_MS = oldRetry
+      if (oldMax === undefined) delete process.env.DEVECO_QUEUE_WAIT_MAX_SEC
+      else process.env.DEVECO_QUEUE_WAIT_MAX_SEC = oldMax
+    }
+  })
+
+  it("normalizes a mid-stream queue notice instead of retrying and duplicating output", async () => {
+    const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
+    await new JsonTokenStore().save(fresh)
+    const p = await startProxy()
+    let chatCalls = 0
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes("127.0.0.1")) return originalFetch(input, init)
+      if (url.includes("jwToken/check")) {
+        return new Response(
+          JSON.stringify({
+            status: true,
+            userInfo: { accessToken: "mock-at", refreshToken: "mock-rt", nationalCode: "CN", realName: true },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )
+      }
+      if (url.includes("exitSessionQueue")) return new Response("ok", { status: 200 })
+      if (url.includes("/chat/completions")) {
+        chatCalls += 1
+        const content = `data: ${JSON.stringify({
+          id: "c1",
+          model: "m",
+          choices: [{ index: 0, delta: { content: "partial" }, finish_reason: null }],
+        })}\n\n`
+        const queue = `event: error\ndata: ${JSON.stringify({
+          error: {
+            message:
+              "The model is currently under high demand. You are now in position 3 of the queue. Thank you for your patience.",
+          },
+        })}\n\n`
+        return new Response(content + queue, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        })
+      }
+      return new Response("{}", { status: 404 })
+    }) as typeof fetch
+
+    const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "GLM-5.3-DevEco",
+        messages: [{ role: "user", content: "hi" }],
+        stream: true,
+      }),
+    })
+    const text = await res.text()
+    expect(text).toContain('"content":"partial"')
+    expect(text).toContain('"type":"rate_limit_error"')
+    expect(text).toContain('"code":"rate_limit_exceeded"')
+    expect(chatCalls).toBe(1)
+  })
+
   it("sends the gateway task/session/client headers and mirrors them on exit", async () => {
     const fresh = makeJwt({ userId: "u1", userName: "New", exp: Math.floor(Date.now() / 1000) + 3600 })
     await new JsonTokenStore().save(fresh)

@@ -369,6 +369,16 @@ Long Claude Code sessions used to break after a few rounds; the fixes for that
 and for login are the recent bulk of the work. `git log` has the reasoning
 behind each.
 
+- **High-demand queue waits are transparent** — when DevEco reports
+  `high demand` / `position N of the queue` (or the Chinese 排队 message) before
+  any content is sent, the proxy keeps the client request open and retries the
+  upstream request every 5s with the same session/chat/task ids, without
+  calling `exitSessionQueue` between attempts. Streaming clients receive
+  `: queue-waiting` comments while waiting. After `DEVECO_QUEUE_WAIT_MAX_SEC`
+  (default 600; 0 disables waiting) the proxy returns `rate_limit_error` — HTTP
+  429 + `Retry-After` before stream headers, or an SSE error event after headers
+  were sent. A queue notice arriving mid-stream is normalized to a retryable
+  `rate_limit_error` and never silently replayed.
 - **Gateway errors are classified** — `InvalidModel` becomes
   `model_not_found` (`invalid_request_error`), `QueueCapacityExceeded` becomes
   `rate_limit_exceeded` (`rate_limit_error`), and `CreditExhausted` /

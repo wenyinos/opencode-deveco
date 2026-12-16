@@ -267,6 +267,8 @@ DevEco 渠道当前公开两个模型，均为昇腾部署：
 | `DEVECO_MAX_CONCURRENCY` | `1` | 允许同时在跑的生成回合数，超出部分按到达顺序排队（默认串行）；元数据接口（`/status`、`/models`、`/login`、`/logout`）不参与排队 |
 | `DEVECO_QUEUE_COOLDOWN_SEC` | `1` | 排队请求被放行前的冷却秒数（可小数如 `0.5`）；直接拿到空闲槽位的请求立即发出、不冷却，设 `0` 关闭 |
 | `DEVECO_MAX_QUEUE` | `3` | 同时排队等待槽位的请求数上限，超出的请求立刻返回 429（`rate_limit_error`）而不是继续堆积；设 `0` 表示不排队（没有空闲槽位即 429） |
+| `DEVECO_QUEUE_WAIT_MAX_SEC` | `600` | 上游高负载排队等待上限秒数；`0` 表示不等待，直接返回排队错误 |
+| `DEVECO_QUEUE_RETRY_MS` | `5000` | 上游排队重试间隔毫秒（主要供测试覆盖，默认对齐官方 5 秒） |
 
 ## 会话稳定性（避免“几轮后无响应”）
 
@@ -362,6 +364,7 @@ export ANTHROPIC_MODEL=GLM-5.3-DevEco
 
 Claude Code 长会话跑几轮就报错的问题，以及登录相关的修复，是近期的主要工作。每一项的来龙去脉见 `git log`。
 
+- **高负载排队会自动等待** —— 首字节之前收到 DevEco 的 `high demand` / `position N of the queue`（或中文“排队”）提示时，代理保持客户端请求不结束，每 5 秒用同一 `Session-Id` / `Chat-Id` / `x-deveco-task` 重试上游请求，期间不调用 `exitSessionQueue`。流式等待期间向客户端写 `: queue-waiting` 注释保活。超过 `DEVECO_QUEUE_WAIT_MAX_SEC`（默认 600；0 关闭等待）后返回 `rate_limit_error`：流式头未发出时是 HTTP 429 + `Retry-After`，头已发出则是 SSE 错误事件。流中段才出现的排队提示会被归一化为可重试的 `rate_limit_error`，不会静默重放已输出内容。
 - **网关错误已分类** —— `InvalidModel` 归一化为 `model_not_found`（`invalid_request_error`），`QueueCapacityExceeded` 归一化为 `rate_limit_exceeded`（`rate_limit_error`），`CreditExhausted` / `insufficient_credit` 统一为 `insufficient_credit`。OpenAI 与 Anthropic、流式与非流式都适用；保留网关原文，不把原始 JSON 或堆栈当作错误消息。
 - **模型目录刷新更可靠** —— 刷新失败时保留上一次成功获取的目录，而不是退回静态兜底；并发调用共享同一次刷新请求；失败后冷却 30 秒再重试，避免反复冲击网关。插件路径的后台刷新失败现在会记录日志，不再静默吞掉。
 - **会话 ID 会归一化** —— ZCode 在 `x-session-id` 里发 36 位带连字符 UUID，而上游要求 `Session-Id` 不超过 32 位；代理现在把 UUID 压成 32 位（更长的 ID 做稳定哈希），ZCode 和 opencode 都能正常用。

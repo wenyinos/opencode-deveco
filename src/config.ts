@@ -136,6 +136,34 @@ export function queueCooldownMs(): number {
 }
 
 /**
+ * How long a request may wait through upstream "high demand" queue notices.
+ * The official client retries the whole request every 5 seconds while queued;
+ * this cap prevents a proxy request from hanging forever. 0 disables waiting
+ * (the queue notice is surfaced immediately). Override with
+ * DEVECO_QUEUE_WAIT_MAX_SEC.
+ */
+export const DEVECO_QUEUE_WAIT_MAX_SEC = 600
+export const QUEUE_RETRY_DELAY_MS = 5_000
+
+/** Resolve the queue-wait cap in ms; 0 means "do not wait". */
+export function queueWaitMaxMs(): number {
+  const raw = process.env.DEVECO_QUEUE_WAIT_MAX_SEC
+  if (raw === undefined || raw.trim() === "") return DEVECO_QUEUE_WAIT_MAX_SEC * 1000
+  const sec = Number(raw)
+  return Number.isFinite(sec) && sec >= 0
+    ? Math.round(sec * 1000)
+    : DEVECO_QUEUE_WAIT_MAX_SEC * 1000
+}
+
+/** Resolve the retry interval in ms (default matches the official 5s poll). */
+export function queueRetryDelayMs(): number {
+  const raw = process.env.DEVECO_QUEUE_RETRY_MS
+  if (raw === undefined || raw.trim() === "") return QUEUE_RETRY_DELAY_MS
+  const ms = Number(raw)
+  return Number.isFinite(ms) && ms >= 0 ? Math.round(ms) : QUEUE_RETRY_DELAY_MS
+}
+
+/**
  * Consent for the "improve DevEco tools" telemetry flag, sent as
  * `X-DevEco-Improvement-Enabled` on every inference request. The upstream
  * client treats an account that has not opted in as a refusal; this test flag

@@ -536,8 +536,17 @@ export function openaiChatStreamToAnthropic(
 
             let chunk: OpenAIChatStreamChunk
             try {
-              chunk = JSON.parse(trimmed.slice(6))
-            } catch {
+              const parsed: unknown = JSON.parse(trimmed.slice(6))
+              if (typeof parsed === "string") {
+                const overflow = contextOverflowMessage(parsed)
+                if (overflow) throw new ContextOverflowStreamError(overflow)
+                const classified = classifyUpstreamError(parsed)
+                if (classified) throw new UpstreamStreamError(classified)
+                continue
+              }
+              chunk = parsed as OpenAIChatStreamChunk
+            } catch (err) {
+              if (err instanceof ContextOverflowStreamError || err instanceof UpstreamStreamError) throw err
               continue
             }
 

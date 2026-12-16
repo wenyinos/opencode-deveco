@@ -37,6 +37,8 @@ import {
   normalizeAffinityId,
   normalizeClientLanguage,
   queueCooldownMs,
+  queueRetryDelayMs,
+  queueWaitMaxMs,
   toolImprovementEnabled,
   upstreamModelId,
   upstreamSessionId,
@@ -67,9 +69,12 @@ import {
 } from "./context-overflow.js"
 import {
   classifyUpstreamErrorFromBody,
+  detectQueueWait,
   rewriteUpstreamErrorBody,
   rewriteUpstreamErrorSseLine,
+  type QueueWaitInfo,
 } from "./upstream-error.js"
+import { peekSseQueueWait } from "./queue-wait.js"
 
 const DEVECO_ORIGIN = new URL(DEVECO_API_BASE).origin // https://cn.devecostudio.huawei.com
 const DEVECO_API_PREFIX = new URL(DEVECO_API_BASE).pathname.replace(/\/$/, "") // /sse/codeGenie/maas/v2
@@ -313,6 +318,111 @@ function safeWrite(res: http.ServerResponse, chunk: string | Uint8Array): boolea
     log.debug("proxy: write to a gone client failed", { error: String(err) })
     return false
   }
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    function onAbort() {
+      clearTimeout(timer)
+      resolve(false)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort)
+      resolve(true)
+    }, ms)
+    signal.addEventListener("abort", onAbort, { once: true })
+  })
+}
+
+interface QueueWaitTracker {
+  startedAt: number
+  attempts: number
+  position?: number
+  headersStarted: boolean
+  startHeaders: () => void
+  keepalive: () => void
+}
+
+/**
+ * Wait one retry interval after a "high demand" queue notice. The official
+ * client polls every 5s without a hard attempt cap; this follows the same
+ * cadence while capping the total wait so a proxy request cannot hang forever.
+ */
+async function waitForQueueRetry(
+  tracker: QueueWaitTracker,
+  info: QueueWaitInfo,
+  opts: {
+    maxWaitMs: number
+    stream: boolean
+    signal: AbortSignal
+    budget: ReturnType<typeof idleBudget>
+    label: string
+  },
+): Promise<"retry" | "timeout" | "aborted"> {
+  if (info.position !== undefined) tracker.position = info.position
+  if (opts.maxWaitMs <= 0) return "timeout"
+  if (!tracker.startedAt) tracker.startedAt = Date.now()
+  tracker.attempts += 1
+  const elapsed = Date.now() - tracker.startedAt
+  if (elapsed >= opts.maxWaitMs) return "timeout"
+
+  const delay = queueRetryDelayMs()
+  if (opts.stream) {
+    if (!tracker.headersStarted) tracker.startHeaders()
+    tracker.keepalive()
+  }
+  const pos = tracker.position !== undefined ? ` position=${tracker.position}` : ""
+  log.info(
+    `proxy: upstream queued${pos}; retry ${tracker.attempts} for ${opts.label} in ${delay}ms`,
+  )
+  opts.budget.touch()
+  const remaining = Math.max(0, opts.maxWaitMs - elapsed)
+  const slept = await sleepAbortable(Math.min(delay, remaining), opts.signal)
+  return slept ? "retry" : "aborted"
+}
+
+function queueWaitTimeoutMessage(tracker: QueueWaitTracker, maxWaitMs: number): string {
+  const seconds = Math.max(1, Math.round(maxWaitMs / 1000))
+  const last = tracker.position !== undefined ? ` (last position ${tracker.position})` : ""
+  return `DevEco is under high demand and the queue wait timed out after ${seconds}s${last}; retry shortly.`
+}
+
+async function detectQueueWaitResponse(response: Response): Promise<QueueWaitInfo | null> {
+  const contentType = response.headers.get("content-type") ?? ""
+  if (!contentType.toLowerCase().includes("json")) return null
+  let text: string
+  try {
+    text = await response.clone().text()
+  } catch {
+    return null
+  }
+  return detectQueueWait(text)
+}
+
+function writeOpenAiStreamError(
+  res: http.ServerResponse,
+  message: string,
+  type = "rate_limit_error",
+  code?: string,
+): void {
+  safeWrite(
+    res,
+    `data: ${JSON.stringify({ error: { message, type, ...(code ? { code } : {}) } })}\n\n`,
+  )
+  res.end()
+}
+
+function writeAnthropicStreamError(
+  res: http.ServerResponse,
+  message: string,
+  type = "rate_limit_error",
+): void {
+  safeWrite(
+    res,
+    `event: error\ndata: ${JSON.stringify({ type: "error", error: { type, message } })}\n\n`,
+  )
+  res.end()
 }
 
 /**
@@ -1059,6 +1169,24 @@ export class DevEcoProxy {
     )
 
     const budget = idleBudget(UPSTREAM_IDLE_TIMEOUT_MS)
+    const maxQueueWaitMs = queueWaitMaxMs()
+    const queueWait: QueueWaitTracker = {
+      startedAt: 0,
+      attempts: 0,
+      headersStarted: false,
+      startHeaders: () => {
+        if (queueWait.headersStarted) return
+        queueWait.headersStarted = true
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        })
+      },
+      keepalive: () => {
+        if (stream && queueWait.headersStarted) safeWrite(res, ": queue-waiting\n\n")
+      },
+    }
 
     // Forward to DevEco and stream/passthrough the response back. The queue
     // slot must be released on EVERY path that reached upstream, including
@@ -1067,41 +1195,115 @@ export class DevEcoProxy {
       // Built inside the try: a synchronous throw here must still reach the
       // finally below, or the slot this turn just took would leak for good.
       const signal = mergeAbortSignals(budget.signal, clientGone.signal)
-      const upstream = await envFetch(upstreamUrl, {
-        method: "POST",
-        headers,
-        body: bodyInit,
-        signal,
-      }).catch((err) => {
-        throw new Error(`upstream fetch failed: ${String(err)}`)
-      })
-
-      // If DevEco says our token is bad/refresh needed, try one refresh+retry.
-      let responseToPipe = upstream
-      if (upstream.status === 401 && this.session) {
+      let triedRefresh = false
+      const fetchOnce = async (): Promise<Response> => {
+        const upstream = await envFetch(upstreamUrl, {
+          method: "POST",
+          headers,
+          body: bodyInit,
+          signal,
+        }).catch((err) => {
+          throw new Error(`upstream fetch failed: ${String(err)}`)
+        })
+        if (upstream.status !== 401 || !this.session || triedRefresh) return upstream
+        triedRefresh = true
         const jwtToken = await this.tokenStore.load()
-        if (jwtToken) {
-          const refreshed = await this.refreshAccessToken(jwtToken)
-          if (refreshed) {
-            accessToken = refreshed.accessToken
-            this.session.accessToken = refreshed.accessToken
-            this.session.refreshToken = refreshed.refreshToken
-            this.session.expiresAt = Date.now() + ACCESS_TOKEN_EXPIRES_MS
-            headers.Authorization = `Bearer ${refreshed.accessToken}`
-            log.warn("upstream 401 → refreshed token, retrying once")
-            budget.touch()
-            responseToPipe = await envFetch(upstreamUrl, {
-              method: "POST",
-              headers,
-              body: bodyInit,
-              signal,
-            })
-          }
-        }
+        if (!jwtToken) return upstream
+        const refreshed = await this.refreshAccessToken(jwtToken)
+        if (!refreshed) return upstream
+        accessToken = refreshed.accessToken
+        this.session.accessToken = refreshed.accessToken
+        this.session.refreshToken = refreshed.refreshToken
+        this.session.expiresAt = Date.now() + ACCESS_TOKEN_EXPIRES_MS
+        headers.Authorization = `Bearer ${refreshed.accessToken}`
+        log.warn("upstream 401 → refreshed token, retrying once")
+        budget.touch()
+        return envFetch(upstreamUrl, {
+          method: "POST",
+          headers,
+          body: bodyInit,
+          signal,
+        })
       }
 
-      responseToPipe = await this.annotateLimitError(responseToPipe, upstreamModel)
-      responseToPipe = await this.normalizeUpstreamError(responseToPipe)
+      let responseToPipe: Response | null = null
+      let timedOut = false
+      try {
+        for (;;) {
+          if (clientGone.signal.aborted) return
+          let response = await fetchOnce()
+
+          if (stream && response.ok && response.body) {
+            const contentType = response.headers.get("content-type") ?? ""
+            if (contentType.toLowerCase().includes("text/event-stream")) {
+              const peeked = await peekSseQueueWait(response.body, budget.touch)
+              if (peeked.kind === "queue") {
+                const action = await waitForQueueRetry(queueWait, peeked.info, {
+                  maxWaitMs: maxQueueWaitMs,
+                  stream,
+                  signal,
+                  budget,
+                  label: `chat ${model}`,
+                })
+                if (action === "retry") continue
+                timedOut = action === "timeout"
+                break
+              }
+              response = new Response(peeked.stream, {
+                status: response.status,
+                headers: response.headers,
+              })
+            }
+          } else if (!stream) {
+            const queued = await detectQueueWaitResponse(response)
+            if (queued) {
+              const action = await waitForQueueRetry(queueWait, queued, {
+                maxWaitMs: maxQueueWaitMs,
+                stream,
+                signal,
+                budget,
+                label: `chat ${model}`,
+              })
+              if (action === "retry") continue
+              timedOut = action === "timeout"
+              break
+            }
+          }
+
+          response = await this.annotateLimitError(response, upstreamModel)
+          response = await this.normalizeUpstreamError(response)
+          responseToPipe = response
+          break
+        }
+      } catch (err) {
+        if (!queueWait.headersStarted) throw err
+        const msg = err instanceof Error ? err.message : String(err)
+        log.error("upstream failed after queue wait", { error: msg })
+        writeOpenAiStreamError(res, `Upstream failed after queue wait: ${msg}`, "api_error")
+        return
+      }
+
+      if (timedOut) {
+        const message = queueWaitTimeoutMessage(queueWait, maxQueueWaitMs)
+        log.warn("proxy: upstream queue wait timed out", { model, position: queueWait.position })
+        if (queueWait.headersStarted) {
+          writeOpenAiStreamError(res, message, "rate_limit_error", "queue_wait_timeout")
+        } else {
+          this.json(
+            res,
+            429,
+            { error: { message, type: "rate_limit_error", code: "queue_wait_timeout" } },
+            { "Retry-After": String(Math.max(1, Math.ceil(queueRetryDelayMs() / 1000))) },
+          )
+        }
+        return
+      }
+      if (!responseToPipe) return
+      if (queueWait.headersStarted && responseToPipe.status >= 400) {
+        await this.respondStreamErrorAfterHeaders(res, "openai", responseToPipe, upstreamModel)
+        return
+      }
+
       // `clientGone`, not the merged signal: only a hang-up should demote the
       // log line, while an upstream idle timeout must stay an error.
       await this.pipeResponse(
@@ -1110,6 +1312,7 @@ export class DevEcoProxy {
         stream,
         { ...ctx, clientGone: clientGone.signal },
         budget.touch,
+        queueWait.headersStarted,
       )
     } finally {
       budget.done()
@@ -1227,50 +1430,116 @@ export class DevEcoProxy {
     )
 
     const budget = idleBudget(UPSTREAM_IDLE_TIMEOUT_MS)
+    const maxQueueWaitMs = queueWaitMaxMs()
+    const queueWait: QueueWaitTracker = {
+      startedAt: 0,
+      attempts: 0,
+      headersStarted: false,
+      startHeaders: () => {
+        if (queueWait.headersStarted) return
+        queueWait.headersStarted = true
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        })
+      },
+      keepalive: () => {
+        if (isStream && queueWait.headersStarted) safeWrite(res, ": queue-waiting\n\n")
+      },
+    }
     const finishTurn = async (): Promise<void> => {
       budget.done()
       await this.exitQueue(sessionId, chatId, upstreamModel, accessToken, taskId)
       this.gate.release()
     }
 
-    let upstream: Response
-    try {
-      // Same as the OpenAI path: built inside the try so a synchronous throw
-      // still runs the catch, which releases the slot.
-      const signal = mergeAbortSignals(budget.signal, clientGone.signal)
-      upstream = await envFetch(upstreamUrl, {
+    const signal = mergeAbortSignals(budget.signal, clientGone.signal)
+    let triedRefresh = false
+    const fetchOnce = async (): Promise<Response> => {
+      const response = await envFetch(upstreamUrl, {
         method: "POST",
         headers,
         body: openaiBody,
         signal,
       })
+      if (response.status !== 401 || !this.session || triedRefresh) return response
+      triedRefresh = true
+      const jwtToken = await this.tokenStore.load()
+      if (!jwtToken) return response
+      const refreshed = await this.refreshAccessToken(jwtToken)
+      if (!refreshed) return response
+      accessToken = refreshed.accessToken
+      this.session.accessToken = refreshed.accessToken
+      this.session.refreshToken = refreshed.refreshToken
+      this.session.expiresAt = Date.now() + ACCESS_TOKEN_EXPIRES_MS
+      headers.Authorization = `Bearer ${refreshed.accessToken}`
+      log.warn("anthropic upstream 401 → refreshed token, retrying once")
+      budget.touch()
+      return envFetch(upstreamUrl, {
+        method: "POST",
+        headers,
+        body: openaiBody,
+        signal,
+      })
+    }
 
-      // 401 retry — kept inside the same try so a retry fetch failure still
-      // releases the queue slot via the catch below.
-      if (upstream.status === 401 && this.session) {
-        const jwtToken = await this.tokenStore.load()
-        if (jwtToken) {
-          const refreshed = await this.refreshAccessToken(jwtToken)
-          if (refreshed) {
-            accessToken = refreshed.accessToken
-            this.session.accessToken = refreshed.accessToken
-            this.session.refreshToken = refreshed.refreshToken
-            this.session.expiresAt = Date.now() + ACCESS_TOKEN_EXPIRES_MS
-            headers.Authorization = `Bearer ${refreshed.accessToken}`
-            log.warn("anthropic upstream 401 → refreshed token, retrying once")
-            budget.touch()
-            upstream = await envFetch(upstreamUrl, {
-              method: "POST",
-              headers,
-              body: openaiBody,
-              signal,
+    let upstream: Response | null = null
+    let timedOut = false
+    try {
+      for (;;) {
+        if (clientGone.signal.aborted) {
+          void finishTurn()
+          return
+        }
+        let response = await fetchOnce()
+        if (isStream && response.ok && response.body) {
+          const contentType = response.headers.get("content-type") ?? ""
+          if (contentType.toLowerCase().includes("text/event-stream")) {
+            const peeked = await peekSseQueueWait(response.body, budget.touch)
+            if (peeked.kind === "queue") {
+              const action = await waitForQueueRetry(queueWait, peeked.info, {
+                maxWaitMs: maxQueueWaitMs,
+                stream: isStream,
+                signal,
+                budget,
+                label: `anthropic ${model}`,
+              })
+              if (action === "retry") continue
+              timedOut = action === "timeout"
+              break
+            }
+            response = new Response(peeked.stream, {
+              status: response.status,
+              headers: response.headers,
             })
           }
+        } else if (!isStream) {
+          const queued = await detectQueueWaitResponse(response)
+          if (queued) {
+            const action = await waitForQueueRetry(queueWait, queued, {
+              maxWaitMs: maxQueueWaitMs,
+              stream: isStream,
+              signal,
+              budget,
+              label: `anthropic ${model}`,
+            })
+            if (action === "retry") continue
+            timedOut = action === "timeout"
+            break
+          }
         }
+        upstream = response
+        break
       }
     } catch (err) {
       void finishTurn()
       const msg = err instanceof Error ? err.message : String(err)
+      if (queueWait.headersStarted) {
+        log.error("anthropic upstream failed after queue wait", { error: msg })
+        writeAnthropicStreamError(res, `Upstream failed after queue wait: ${msg}`, "api_error")
+        return
+      }
       log.error("anthropic upstream fetch failed", { error: msg })
       return this.json(res, 502, {
         type: "error",
@@ -1278,8 +1547,36 @@ export class DevEcoProxy {
       })
     }
 
+    if (timedOut) {
+      void finishTurn()
+      const message = queueWaitTimeoutMessage(queueWait, maxQueueWaitMs)
+      log.warn("proxy: anthropic upstream queue wait timed out", {
+        model,
+        position: queueWait.position,
+      })
+      if (queueWait.headersStarted) {
+        writeAnthropicStreamError(res, message, "rate_limit_error")
+      } else {
+        this.json(
+          res,
+          429,
+          { type: "error", error: { type: "rate_limit_error", message } },
+          { "Retry-After": String(Math.max(1, Math.ceil(queueRetryDelayMs() / 1000))) },
+        )
+      }
+      return
+    }
+    if (!upstream) {
+      void finishTurn()
+      return
+    }
+
     if (!upstream.ok) {
       void finishTurn()
+      if (queueWait.headersStarted) {
+        await this.respondStreamErrorAfterHeaders(res, "anthropic", upstream, upstreamModel)
+        return
+      }
       const errText = await upstream.text().catch(() => "")
       log.error(`anthropic upstream error: HTTP ${upstream.status}`, { body: errText.slice(0, 200) })
       const limitHint = describeUpstreamLimitError(upstream.status, errText, upstreamModel)
@@ -1314,11 +1611,13 @@ export class DevEcoProxy {
       }
 
       const anthropicStream = openaiChatStreamToAnthropic(upstream.body, model, budget.touch)
-      res.writeHead(200, {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
-      })
+      if (!queueWait.headersStarted) {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        })
+      }
 
       const reader = anthropicStream.getReader()
       const pump = async () => {
@@ -1423,17 +1722,52 @@ export class DevEcoProxy {
     })
   }
 
+  /**
+   * A queue wait already sent SSE keepalive headers; turn a later non-OK
+   * upstream response into the matching stream error event instead of trying
+   * to write a new HTTP status.
+   */
+  private async respondStreamErrorAfterHeaders(
+    res: http.ServerResponse,
+    protocol: "openai" | "anthropic",
+    response: Response,
+    model?: string,
+  ): Promise<void> {
+    const text = await response.text().catch(() => "")
+    const overflow = contextOverflowMessageFromBody(text)
+    const classified = overflow ? null : classifyUpstreamErrorFromBody(text)
+    const limitHint = describeUpstreamLimitError(response.status, text, model)
+    const message = overflow
+      ? `Prompt is too long: ${overflow}`
+      : classified
+        ? classified.message
+        : `Upstream returned HTTP ${response.status}: ${text.slice(0, 500)}`
+    const full = message + (limitHint ? `\n\n${limitHint}` : "")
+    const type = overflow || classified?.kind === "credit" || classified?.kind === "model"
+      ? "invalid_request_error"
+      : classified?.kind === "queue"
+        ? "rate_limit_error"
+        : "api_error"
+    if (protocol === "openai") {
+      const code = overflow ? "context_length_exceeded" : classified?.code
+      writeOpenAiStreamError(res, full, type, code)
+    } else {
+      writeAnthropicStreamError(res, full, type)
+    }
+  }
+
   private async pipeResponse(
     upstream: Response,
     res: http.ServerResponse,
     stream: boolean,
     ctx?: { model: string; stream: boolean; upstreamUrl: string; t0: number; clientGone?: AbortSignal },
     touch?: () => void,
+    headersSent = false,
   ): Promise<void> {
     const respHeaders: Record<string, string> = {
       "Content-Type": upstream.headers.get("content-type") || "application/json",
     }
-    res.writeHead(upstream.status, respHeaders)
+    if (!headersSent) res.writeHead(upstream.status, respHeaders)
 
     // For logging: capture the last SSE `usage` (streaming) or the JSON
     // `usage` field (non-streaming). We accumulate a small tail buffer.
@@ -1579,7 +1913,12 @@ export class DevEcoProxy {
     })
   }
 
-  private json(res: http.ServerResponse, status: number, body: unknown): void {
+  private json(
+    res: http.ServerResponse,
+    status: number,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ): void {
     // Once the head is out (a stream that failed midway) writing it again
     // throws ERR_HTTP_HEADERS_SENT, and a client that already went away makes
     // the write itself throw — all that is left is to try to close the response.
@@ -1588,7 +1927,7 @@ export class DevEcoProxy {
         res.end()
         return
       }
-      res.writeHead(status, { "Content-Type": "application/json" })
+      res.writeHead(status, { "Content-Type": "application/json", ...headers })
       res.end(JSON.stringify(body))
     } catch (err) {
       log.debug("proxy: could not answer (client already gone?)", {

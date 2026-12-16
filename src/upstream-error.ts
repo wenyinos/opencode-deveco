@@ -34,6 +34,54 @@ const MODEL_CODES = new Set(["model_not_found", "InvalidModel"])
 const QUEUE_TYPES = new Set(["QueueCapacityExceeded", "QueueFull", "QueueExceeded"])
 const QUEUE_CODES = new Set(["QueueCapacityExceeded", "queue_full", "rate_limit_exceeded"])
 
+// The "high demand" queue message means the request is waiting for capacity,
+// unlike QueueCapacityExceeded (the queue is already full). The official client
+// retries the whole request every 5s while this message keeps arriving.
+const QUEUE_WAIT_PATTERNS: RegExp[] = [
+  /position\s+(\d+)\s+(?:of|in)\s+(?:the\s+)?queue/i,
+  /high demand.{0,200}queue/i,
+  /第\s*(\d+)\s*位/,
+  /排队/,
+]
+
+export interface QueueWaitInfo {
+  position?: number
+}
+
+function queueWaitFromText(text: string): QueueWaitInfo | null {
+  for (const pattern of QUEUE_WAIT_PATTERNS) {
+    const match = pattern.exec(text)
+    if (!match) continue
+    const position = match[1] ? Number.parseInt(match[1], 10) : undefined
+    return {
+      ...(position !== undefined && Number.isFinite(position) ? { position } : {}),
+    }
+  }
+  return null
+}
+
+function errorText(payload: unknown): string | undefined {
+  if (typeof payload === "string") {
+    const parsed = parseJson(payload)
+    if (parsed !== undefined) return errorText(parsed) ?? payload
+    return payload
+  }
+  const obj = asObject(payload)
+  if (!obj) return undefined
+  const error = obj.error
+  if (typeof error === "string") return error
+  const nested = asObject(error)
+  if (typeof nested?.message === "string") return nested.message
+  if (typeof obj.message === "string") return obj.message
+  return undefined
+}
+
+/** True when the payload carries the gateway's "waiting in queue" message. */
+export function detectQueueWait(payload: unknown): QueueWaitInfo | null {
+  const text = errorText(payload)
+  return text ? queueWaitFromText(text) : null
+}
+
 const FALLBACK_MESSAGE: Record<UpstreamErrorKind, string> = {
   credit: "Cloud credits exhausted; top up and retry.",
   model: "The requested model is not available; switch to a supported model and retry.",
@@ -73,11 +121,6 @@ function humanMessage(value: unknown): string | undefined {
   return message
 }
 
-function payloadObject(payload: unknown): JsonObject | undefined {
-  if (typeof payload === "string") return asObject(parseJson(payload))
-  return asObject(payload)
-}
-
 function classify(error: JsonObject): ClassifiedUpstreamError | null {
   const type = token(error.type)
   const code = token(error.code)
@@ -103,7 +146,8 @@ function classify(error: JsonObject): ClassifiedUpstreamError | null {
   if (
     (type && QUEUE_TYPES.has(type)) ||
     (code && QUEUE_CODES.has(code)) ||
-    /Queue capacity exceeded/i.test(message)
+    /Queue capacity exceeded/i.test(message) ||
+    queueWaitFromText(message)
   ) {
     return {
       kind: "queue",
@@ -115,9 +159,34 @@ function classify(error: JsonObject): ClassifiedUpstreamError | null {
   return null
 }
 
+function classifyPlainText(text: string): ClassifiedUpstreamError | null {
+  if (CREDIT_MARKER.test(text)) {
+    return {
+      kind: "credit",
+      type: "invalid_request_error",
+      code: "insufficient_credit",
+      message: humanMessage(text) ?? FALLBACK_MESSAGE.credit,
+    }
+  }
+  if (queueWaitFromText(text) || /Queue capacity exceeded/i.test(text)) {
+    return {
+      kind: "queue",
+      type: "rate_limit_error",
+      code: "rate_limit_exceeded",
+      message: humanMessage(text) ?? FALLBACK_MESSAGE.queue,
+    }
+  }
+  return null
+}
+
 /** Classify a parsed gateway body, direct error object, or raw JSON string. */
 export function classifyUpstreamError(payload: unknown): ClassifiedUpstreamError | null {
-  const obj = payloadObject(payload)
+  if (typeof payload === "string") {
+    const parsed = parseJson(payload)
+    if (parsed === undefined) return classifyPlainText(payload)
+    return classifyUpstreamError(parsed)
+  }
+  const obj = asObject(payload)
   if (!obj) return null
   return classify(errorNode(obj))
 }
