@@ -15,7 +15,7 @@
 // fetch takes over (bypassing the proxy). On versions that don't, the proxy is
 // the live path.
 
-import type { Hooks, Plugin, PluginInput } from "@opencode-ai/plugin"
+import type { Hooks, Plugin, PluginInput } from "./plugin-types.js"
 import {
   ACCESS_TOKEN_EXPIRES_MS,
   DEVECO_DEFAULTS,

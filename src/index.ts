@@ -3,7 +3,7 @@
 // We export the v1 module shape so the loader detects it deterministically
 // (see packages/opencode/src/plugin/shared.ts readV1Plugin "detect" mode).
 
-import type { PluginModule } from "@opencode-ai/plugin"
+import type { PluginModule } from "./plugin-types.js"
 import { DevEcoPlugin } from "./plugin.js"
 
 const module: PluginModule = {

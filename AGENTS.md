@@ -96,4 +96,4 @@ opencode 已发布的二进制**不加载外部插件的 auth hooks**。实际�
 - 纯 ESM(`"type": "module"` + NodeNext):源码内相对导入**必须带 `.js` 后缀**(如 `import { log } from "./config.js"`)
 - TypeScript strict;ESLint 将 `any` 视为 error,未使用参数以 `_` 前缀豁免
 - 测试与源码同目录(`src/*.test.ts`),vitest,无 mock 框架——现有测试只针对纯函数(协议转换、路径处理、Chat-Id 派生等);proxy 测试用 stub 全局 `fetch`,不依赖真实上游
-- 唯一运行时依赖是 `@opencode-ai/plugin`(仅用其类型);HTTP 一律用 Node 内置 `fetch`,不引入 HTTP 库
+- 运行时依赖仅 `undici`;插件类型在 `src/plugin-types.ts` 本地定义,不依赖 `@opencode-ai/plugin`;HTTP 一律用 Node 内置 `fetch`,不引入 HTTP 库

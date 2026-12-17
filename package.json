@@ -1,7 +1,7 @@
 {
   "name": "opencode-deveco",
-  "version": "1.5.6",
-  "description": "OpenCode plugin that brings DevEco Code (Huawei) account login and model access to standard opencode.",
+  "version": "1.5.7",
+  "description": "Standalone local proxy (with a forward-compatible opencode plugin entry) for DevEco Code (Huawei) account login and model access.",
   "type": "module",
   "license": "Apache-2.0",
   "main": "./dist/index.js",
@@ -16,8 +16,7 @@
     "README_zh.md"
   ],
   "engines": {
-    "node": ">=20",
-    "opencode": ">=1.0.0"
+    "node": ">=20"
   },
   "scripts": {
     "start": "node dist/daemon.js",
@@ -29,7 +28,6 @@
     "clean": "node -e \"import('fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
   },
   "dependencies": {
-    "@opencode-ai/plugin": "latest",
     "undici": "^6.29.1"
   },
   "devDependencies": {

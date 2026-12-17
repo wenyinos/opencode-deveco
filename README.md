@@ -40,8 +40,8 @@ the proxy isn't needed. On current opencode, **the proxy is the live path**.
 
 ## Prerequisites
 
-- [opencode](https://opencode.ai) installed
-- Node 20+
+- Node 20+ — the proxy runs standalone and has no opencode package dependency
+- [opencode](https://opencode.ai) (optional client; Claude Code, ZCode, or any OpenAI-compatible client also works)
 - A Huawei account on the **China** site
 - HUAWEI ID sign-in (OAuth) — the built-in DevEco models do not accept API keys. API-key auth still works for third-party providers you configure yourself, but those do not use the DevEco built-in catalog.
 
@@ -369,6 +369,11 @@ Long Claude Code sessions used to break after a few rounds; the fixes for that
 and for login are the recent bulk of the work. `git log` has the reasoning
 behind each.
 
+- **Runtime is standalone** — the package no longer depends on
+  `@opencode-ai/plugin`; runtime dependencies are only `undici`, and the
+  plugin entry uses local structural types (`src/plugin-types.ts`). The project
+  license is consistently Apache-2.0 across package metadata, README/docs, and
+  the poster.
 - **High-demand queue waits are transparent** — when DevEco reports
   `high demand` / `position N of the queue` (or the Chinese 排队 message) before
   any content is sent, the proxy keeps the client request open and retries the
@@ -572,6 +577,7 @@ behind each.
 |---|---|
 | [`src/proxy.ts`](./src/proxy.ts) | local proxy server (the live auth+forward path) |
 | [`src/plugin.ts`](./src/plugin.ts) | opencode plugin (proxy lifecycle + forward-compat auth hook) |
+| [`src/plugin-types.ts`](./src/plugin-types.ts) | local structural plugin types (no opencode package dependency) |
 | [`src/anthropic-transform.ts`](./src/anthropic-transform.ts) | Anthropic Messages ↔ OpenAI Chat protocol translation |
 | [`src/auth-login.ts`](./src/auth-login.ts) | `LocalAuthServer` + `LoginService` (Huawei OAuth flow) |
 | [`src/token-store.ts`](./src/token-store.ts) | jwtToken JSON persistence |
@@ -585,4 +591,4 @@ original design notes (written before the proxy pivot).
 
 ## License
 
-MIT
+Apache-2.0. See [LICENSE](./LICENSE).
