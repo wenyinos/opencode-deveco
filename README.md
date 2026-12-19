@@ -4,7 +4,7 @@
 
 English | **[简体中文](./README_zh.md)**
 
-Use **DevEco Code** (Huawei HarmonyOS GLM models) from standard [opencode](https://opencode.ai),
+Use **DevEco Code** (Huawei's DeepSeek model channel) from standard [opencode](https://opencode.ai),
 logging in with your Huawei account.
 
 > ⚠️ China site (`siteId=1`) Huawei accounts only, matching upstream DevEco Code.
@@ -79,13 +79,6 @@ proxy. The `apiKey` is a placeholder — the proxy injects the real token.
         "apiKey": "opencode-oauth-dummy-key"
       },
       "models": {
-        "GLM-5.3-DevEco": {
-          "name": "GLM-5.3-DevEco",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": { "context": 170000, "output": 32000 },
-          "modalities": { "input": ["text"], "output": ["text"] }
-        },
         "DeepSeek-V4.1-Flash-1017": {
           "name": "DeepSeek-V4.1-Flash-1017",
           "reasoning": true,
@@ -219,32 +212,26 @@ tunnel is the intended way in — don't expose the port instead.
 ## Verify
 
 ```bash
-opencode models                                # should list deveco/GLM-5.3-DevEco and deveco/DeepSeek-V4.1-Flash-1017
-opencode run "say hi" -m deveco/GLM-5.3-DevEco # real request through the proxy
+opencode models                                # should list deveco/DeepSeek-V4.1-Flash-1017
+opencode run "say hi" -m deveco/DeepSeek-V4.1-Flash-1017 # real request through the proxy
 ```
 
-> The current exposed ids are **`GLM-5.3-DevEco`** (Huawei's deployed GLM
-> variant) and **`DeepSeek-V4.1-Flash-1017`** (DeepSeek's wire id). GLM-5.1 was
-> removed from DevEco's model catalog on 2026-12-13 and is no longer listed;
-> the old `GLM-5.1-DevEco` / `GLM-5.1` ids still map for compatibility, but the
-> gateway no longer serves them.
+> The only exposed id is **`DeepSeek-V4.1-Flash-1017`** (DeepSeek's wire id).
+>
+> DeepSeek-V4.1-Flash-1017 natively accepts text, image and video input, so no
+> vision fallback routing is needed.
 
-### About the channel models
+### About the channel model
 
-The DevEco channel currently exposes two public models, both deployed on
-Ascend:
+The DevEco channel currently exposes one public model, deployed on Ascend:
 
 | Exposed id | Channel model | Params | Weights | Quantization |
 |---|---|---:|---:|---|
-| `GLM-5.3-DevEco` | [`Eco-Tech/GLM-5.3-w8a8c8`](https://www.modelscope.cn/models/Eco-Tech/GLM-5.3-w8a8c8) | 755.71B | ~764 GB | W8A8C8: INT8 weight (per-channel), INT8 activation (per-token dynamic), INT8 KV cache (per-tile 128) |
 | `DeepSeek-V4.1-Flash-1017` | [`YDJaken/DeepSeek-V4.1-Flash-1017-w8a8`](https://www.modelscope.cn/models/YDJaken/DeepSeek-V4.1-Flash-1017-w8a8) | 771.32B (base 552B MoE) | ~743 GB repo / ~489 GB after conversion | W4 weights / W8 activations: int4 experts packed as int8 `[out/2, in]`, per-channel symmetric scale, `scale_bias` zero-point compensation |
 
-- GLM-5.3 uses msModelSlim + QuaRot and is validated with vLLM-Ascend on Atlas A2/A3. Its ModelScope repository is MIT-licensed; the original weights keep the ZhipuAI repository terms.
 - DeepSeek-V4.1-Flash-1017 is a community w8a8 quantization of the official `deepseek-ai/DeepSeek-V4.1-Flash-1017` (552B MoE, native 1M context, text+image input), targeting Ascend 910B/910C. The card reports 771.32B checkpoint parameters, ~743 GB repo / ~489 GB after conversion, and Apache-2.0; quantization fidelity has not been systematically published. The channel's `modelConfig` additionally declares video input, 1,048,576 context tokens and 131,072 output tokens, with `low` / `high` / `max` reasoning tiers (default `high`).
 - The card's Ascend notes: int4 expert weights are ~35 GB per card, KV cache per card rises from 2.85 GiB to 10.84 GiB, and 1M-token max concurrency improves up to 4.29×.
 - The card's base-model benchmarks: DeepSWE v1.1 77.0, Terminal-Bench 4.0 42.3, Apex Bench v1.1 72.1.
-- The 170,000 / 32,000 GLM values come from DevEco's `modelConfig`, not from the model card.
-- **GLM-5.1 is retired**: it disappeared from `modelConfig` on 2026-12-13. The legacy id still maps for old configs, but requests are no longer served.
 
 ---
 
@@ -265,17 +252,14 @@ Ascend:
 
 ## Current channel limits
 
-The live `modelConfig` (2026-12-13) declares:
+The live `modelConfig` (2026-12-19) declares:
 
 | Model | Context | Max output | Input | Reasoning tiers |
 |---|---:|---:|---|---|
-| `GLM-5.3-DevEco` | 170,000 | 32,000 | text | low/high/max, default high |
 | `DeepSeek-V4.1-Flash-1017` | 1,048,576 | 131,072 | text/image/video | low/high/max, default high |
-| `Qwen3_5_397B_A17B_w8a8_single` (hidden vision fallback) | 32,768 | 8,192 | text/image | — |
 
-- The proxy clamps `max_tokens` to each model's declared output cap and exposes the numbers on `GET /v2/models`.
-- GLM-5.1 was removed from `modelConfig` on 2026-12-13. Its legacy id still maps, but the gateway no longer serves it, so it is not in the model list.
-- The earlier needle-in-haystack numbers (2026-09-17) for GLM-5.1/5.3 are historical. The current GLM-5.3 cap is the declared 170K; DeepSeek's declared 1,048,576 is the current source of truth.
+- The proxy clamps `max_tokens` to the model's declared output cap and exposes the numbers on `GET /v2/models`.
+- The earlier measurements (2026-09-17) are historical; DeepSeek's declared 1,048,576 is the current source of truth.
 
 ---
 
@@ -291,7 +275,7 @@ Set these environment variables before launching Claude Code:
 ```bash
 export ANTHROPIC_BASE_URL=http://127.0.0.1:17128/anthropic
 export ANTHROPIC_API_KEY=opencode-oauth-dummy-key
-export ANTHROPIC_MODEL=GLM-5.3-DevEco
+export ANTHROPIC_MODEL=DeepSeek-V4.1-Flash-1017
 ```
 
 Then start Claude Code normally. Streaming, tool use, thinking blocks and image
@@ -306,8 +290,8 @@ in the foreground, or wherever you redirected it. Each request produces a pair o
 lines:
 
 ```
-[2026-06-14T16:53:24.999Z] [INFO] -> POST stream model=GLM-5.3-DevEco
-[2026-06-14T16:53:27.150Z] [INFO] <- 200 2151ms in=2677 out=7 model=GLM-5.3-DevEco (backend: GLM_5_3_w8a8c8-1.0.0)
+[2026-12-19T16:53:24.999Z] [INFO] -> POST stream model=DeepSeek-V4.1-Flash-1017
+[2026-12-19T16:53:27.150Z] [INFO] <- 200 2151ms in=2677 out=7 model=DeepSeek-V4.1-Flash-1017 (backend: DeepSeek_4_1_Flash_1017_w8a8_clone-1.0.0)
 ```
 
 `in=`/`out=` are prompt and completion tokens, and the trailing `backend:` is the
@@ -399,23 +383,16 @@ behind each.
   UUID in `x-session-id`; DevEco rejects a `Session-Id` longer than 32
   characters. The proxy now compacts UUIDs (and hashes anything longer) to a
   32-char id, so ZCode and opencode both work.
-- **Catalog refreshed for the current channel** — GLM-5.1 was removed from
-  DevEco's `modelConfig` on 2026-12-13. The static fallback now lists
-  `GLM-5.3-DevEco` and `DeepSeek-V4.1-Flash-1017` (1,048,576 context /
-  131,072 output), and `small_model` defaults to `GLM-5.3`. The retired
-  GLM-5.1 id still maps for old configs but is no longer advertised.
-- **Models are exposed under DevEco-specific names** — the model list and
-  injected catalog use `GLM-5.3-DevEco`, making clear it is a Huawei-deployed
-  variant rather than the public Zhipu model. DeepSeek keeps its wire id
-  `DeepSeek-V4.1-Flash-1017`. The bare upstream GLM ids are still accepted as
-  aliases and stay on the wire.
+- **Catalog refreshed for the current channel** — the DevEco channel now
+  exposes only `DeepSeek-V4.1-Flash-1017`. The static fallback and
+  `small_model` follow it (1,048,576 context / 131,072 output).
+- **Model names pass through unchanged** — DeepSeek keeps its wire id
+  `DeepSeek-V4.1-Flash-1017`; no suffix mapping is needed.
 - **Channel limits are visible and enforced** — `/v2/models` reports
-  `context_length: 170000` / `max_output_tokens: 32000` for
-  `GLM-5.3-DevEco`, and `1048576` / `131072` for
+  `context_length: 1048576` / `max_output_tokens: 131072` for
   `DeepSeek-V4.1-Flash-1017`. A larger `max_tokens` is clamped to the model's
   output cap, and explicit over-limit upstream errors get a hint naming that
-  model's channel limit. GLM's 403 `ModelServiceError` is left alone: it can
-  mean overload as well as a length overflow.
+  model's channel limit.
 - **Context overflow triggers auto-compaction** — DevEco reports a full context
   as HTTP 200 + SSE `event: error` with `type: OverLimitRequestBody` and code
   `400` on streaming turns, and as an HTTP 400 body of the same shape on
@@ -429,10 +406,6 @@ behind each.
   `x-deveco-client`; the same per-turn task id is used on both calls, and
   `x-deveco-project` / `x-deveco-parent-session` pass through when present.
   The legacy `Chat-Id` / `Session-Id` headers are kept for compatibility.
-- **Vision fallback moved to the current model** — the old
-  `Qwen3_VL_235B_A22B_Instruct` now rejects image requests with a 400
-  content-schema error. The fallback is now
-  `Qwen3_5_397B_A17B_w8a8_single` (verified with a real image request).
 - **Headers match the official CLI shape** — `User-Agent` is `deveco/<version>`,
   `x-deveco-project` gets a 40-hex value (derived from the working directory,
   override with `DEVECO_PROJECT_ID`), session ids use the `ses_` prefix, task
@@ -456,8 +429,8 @@ behind each.
 - **Readable network failures** — DNS, proxy, TLS and connection failures now
   say what to check instead of surfacing a bare `fetch failed`.
 - **Static fallback refreshed** — when the dynamic catalog cannot be fetched,
-  the fallback list now contains `GLM-5.3-DevEco` and
-  `DeepSeek-V4.1-Flash-1017`; the retired GLM-5.1 is gone.
+  the fallback list contains `DeepSeek-V4.1-Flash-1017`; retired model entries
+  are gone.
 - **Idle-based upstream timeout** — a turn is cut only after DevEco goes *silent*
   for 120s, instead of a 60s cap on its total length that killed long
   conversations. Interrupted streams now emit a real Anthropic `error` event
@@ -482,36 +455,30 @@ behind each.
   is dropped from the queue (no upstream turn at all, and no cooldown charged to
   the requests behind it); graceful shutdown no longer hangs on long-lived
   streams (5s grace, then force-close).
-- **Reasoning no longer leaks into the answer** — DevEco's GLM models write
-  their thinking into `content` (closed by a stray `</think>`, with no opening
-  tag), so clients rendered the scratchpad as part of the reply. The proxy now
-  asks the upstream to report reasoning on its own channel: `reasoning_content`
-  on the OpenAI endpoint, a standard `thinking` block on the Anthropic one, with
-  clean content either way. Assistant messages that still carry such a
-  scratchpad are cleaned before forwarding, so pollution can't accumulate over
-  turns. The thinking *level* is untouched — `reasoning_effort` (and the
-  Anthropic thinking-budget mapping) passes through and still takes effect.
+- **Reasoning no longer leaks into the answer** — some DevEco models write
+  their thinking into `content` (closed by a stray `</think>`), so clients
+  rendered the scratchpad as part of the reply. The proxy asks the upstream to
+  report reasoning on its own channel: `reasoning_content` on the OpenAI
+  endpoint, a standard `thinking` block on the Anthropic one, with clean
+  content either way. Assistant messages that still carry such a scratchpad are
+  cleaned before forwarding, so pollution can't accumulate over turns. The
+  thinking *level* is untouched — `reasoning_effort` (and the Anthropic
+  thinking-budget mapping) passes through and still takes effect.
 - **Reasoning tiers are switchable** — the tiers the cloud declares per model
-  (`GLM-5.3-DevEco` and `DeepSeek-V4.1-Flash-1017`: `low/high/max`, default
-  `high`) become opencode model variants (`Ctrl+T`) and the declared default
-  rides every request. A client tier outside that list is snapped onto the
-  nearest declared one: measured, `GLM-5.3-DevEco` `medium` used to land on the
-  *heaviest* tier (352 chars of reasoning against 103 for `high`) and now lands
-  on `high`. A value the proxy cannot map at all (unknown vocabulary, a
-  non-string, or an empty value) is dropped so the upstream default applies —
-  it is never forwarded to the validator. A model that declares no tiers (the
-  hidden vision fallback) keeps the standard OpenAI tiers unchanged and still
-  maps `none`/`off` to a disabled-thinking request.
+  (`DeepSeek-V4.1-Flash-1017`: `low/high/max`, default `high`) become opencode
+  model variants (`Ctrl+T`) and the declared default rides every request. A
+  client tier outside that list is snapped onto the nearest declared one. A
+  value the proxy cannot map at all (unknown vocabulary, a non-string, or an
+  empty value) is dropped so the upstream default applies — it is never
+  forwarded to the validator. A model that declares no tiers keeps the standard
+  OpenAI tiers unchanged and still maps `none`/`off` to a disabled-thinking
+  request.
 - **The model list reaches opencode by itself** — a successful fetch is
   persisted (`<config>/opencode-deveco/models.json`, 0600, atomic write) and
   injected at startup, so the picker lists every cloud model with its context
   limit, tiers and modalities; models already written into `opencode.json` are
   merged (your fields win, cloud metadata fills the rest). `small_model`
   follows the cloud as well.
-- **Text-only detection follows the upstream config** — which models need the
-  vision fallback is derived from the upstream `input_modalities` (cached with
-  the model list for an hour), so a model the upstream adds is routed correctly
-  without a code change; a built-in list still covers cold starts.
 - **Region and identity gates, as the official client** — a European timezone
   (including the Russian/Central-Asian zones the upstream groups with it) gets
   `451` with the official wording, a non-China account gets `403`, and an
@@ -551,7 +518,7 @@ behind each.
 
 ## Troubleshooting
 
-- **`opencode run ... -m deveco/GLM-5.3-DevEco` fails with connection refused** → the
+- **`opencode run ... -m deveco/DeepSeek-V4.1-Flash-1017` fails with connection refused** → the
   proxy isn't running. Start it (`node dist/proxy.js`).
 - **First request opens a browser and returns `401`** → that's expected when
   logged out: the proxy starts the login in the background rather than making

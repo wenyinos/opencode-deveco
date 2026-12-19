@@ -777,8 +777,8 @@ function processChunk(chunk: OpenAIChatStreamChunk, state: StreamState): void {
   }
 
   // Keep the model the client asked for: message_start must report the
-  // requested id (e.g. GLM-5.1), not the backend's internal model name
-  // (GLM5_1_W4A8_PD-1.0.0) or a vision-rerouted fallback.
+  // requested id, not the backend's internal model name (e.g. a versioned
+  // deployment id).
   const choice = chunk.choices?.[0]
 
   if (!choice) {

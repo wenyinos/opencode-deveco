@@ -2,47 +2,11 @@ import { describe, expect, it } from "vitest"
 import {
   defaultProjectId,
   encodeAgentName,
-  exposedModelId,
   newUpstreamTaskId,
   normalizeAffinityId,
   normalizeClientLanguage,
-  upstreamModelId,
   upstreamSessionId,
 } from "./config.js"
-
-describe("model naming", () => {
-  it("exposes the Huawei-deployed GLM name and leaves DeepSeek's wire id alone", () => {
-    expect(exposedModelId("GLM-5.3")).toBe("GLM-5.3-DevEco")
-    expect(upstreamModelId("GLM-5.3-DevEco")).toBe("GLM-5.3")
-    expect(exposedModelId("DeepSeek-V4.1-Flash-1017")).toBe("DeepSeek-V4.1-Flash-1017")
-    expect(upstreamModelId("DeepSeek-V4.1-Flash-1017")).toBe("DeepSeek-V4.1-Flash-1017")
-  })
-
-  it("keeps the retired GLM-5.1 alias working for old configs", () => {
-    expect(exposedModelId("GLM-5.1")).toBe("GLM-5.1-DevEco")
-    expect(upstreamModelId("GLM-5.1-DevEco")).toBe("GLM-5.1")
-  })
-
-  it("is idempotent for unknown models and already-mapped ids", () => {
-    expect(exposedModelId("GLM-5.3-DevEco")).toBe("GLM-5.3-DevEco")
-    expect(upstreamModelId("GLM-5.3")).toBe("GLM-5.3")
-    expect(exposedModelId("mystery-model")).toBe("mystery-model")
-  })
-})
-
-describe("normalizeAffinityId", () => {
-  it("compacts the 36-char UUID ZCode sends", () => {
-    expect(normalizeAffinityId("f1ad4a5f-eb2c-4127-8d46-8de65ef8f7ec")).toBe(
-      "f1ad4a5feb2c41278d468de65ef8f7ec",
-    )
-  })
-
-  it("keeps short ids and hashes over-long ones into 32 hex chars", () => {
-    expect(normalizeAffinityId("s1")).toBe("s1")
-    expect(normalizeAffinityId("x".repeat(40))).toMatch(/^[0-9a-f]{32}$/)
-    expect(normalizeAffinityId("   ")).toBe("")
-  })
-})
 
 describe("official-shaped affinity values", () => {
   it("emits a 40-hex project id and keeps an explicit override", () => {
@@ -74,5 +38,19 @@ describe("official-shaped affinity values", () => {
     expect(encodeAgentName("code-reviewer")).toBe("code-reviewer")
     expect(encodeAgentName("标题代理")).toBe(encodeURIComponent("标题代理"))
     expect(encodeAgentName(encodeURIComponent("标题代理"))).toBe(encodeURIComponent("标题代理"))
+  })
+})
+
+describe("normalizeAffinityId", () => {
+  it("compacts the 36-char UUID ZCode sends", () => {
+    expect(normalizeAffinityId("f1ad4a5f-eb2c-4127-8d46-8de65ef8f7ec")).toBe(
+      "f1ad4a5feb2c41278d468de65ef8f7ec",
+    )
+  })
+
+  it("keeps short ids and hashes over-long ones into 32 hex chars", () => {
+    expect(normalizeAffinityId("s1")).toBe("s1")
+    expect(normalizeAffinityId("x".repeat(40))).toMatch(/^[0-9a-f]{32}$/)
+    expect(normalizeAffinityId("   ")).toBe("")
   })
 })

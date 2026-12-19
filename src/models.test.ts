@@ -45,7 +45,7 @@ describe("model config projection", () => {
               {
                 model_configs: [
                   {
-                    model_id: "GLM-5.3",
+                    model_id: "DeepSeek-V4.1-Flash-1017",
                     thinking_mode: "on",
                     reasoning_effort: '{"level":["low","high","max"],"default":"high"}',
                   },
@@ -60,22 +60,22 @@ describe("model config projection", () => {
       )) as typeof fetch
 
     const cfg = await getDevecoProviderConfig("mock-token")
-    expect(cfg.models?.["GLM-5.3"].variants).toEqual({
+    expect(cfg.models?.["DeepSeek-V4.1-Flash-1017"].variants).toEqual({
       low: { reasoningEffort: "low" },
       high: { reasoningEffort: "high" },
       max: { reasoningEffort: "max" },
     })
-    expect(cfg.models?.["GLM-5.3"].options).toEqual({ reasoningEffort: "high" })
+    expect(cfg.models?.["DeepSeek-V4.1-Flash-1017"].options).toEqual({ reasoningEffort: "high" })
     expect(cfg.models?.["Qwen3_5_397B_A17B_w8a8_single"].variants).toBeUndefined()
     expect(cfg.models?.["Qwen3_5_397B_A17B_w8a8_single"].options).toBeUndefined()
 
-    expect(reasoningLevelsFromConfig("GLM-5.3")).toEqual(["low", "high", "max"])
+    expect(reasoningLevelsFromConfig("DeepSeek-V4.1-Flash-1017")).toEqual(["low", "high", "max"])
     expect(reasoningLevelsFromConfig("Qwen3_5_397B_A17B_w8a8_single")).toBeNull()
   })
 
   it("reports no declared levels when nothing is cached", () => {
     resetModelCache()
-    expect(reasoningLevelsFromConfig("GLM-5.3")).toBeNull()
+    expect(reasoningLevelsFromConfig("DeepSeek-V4.1-Flash-1017")).toBeNull()
   })
 
   it("fills in the sizes the cloud omits and drops modalities opencode rejects", async () => {
@@ -174,7 +174,7 @@ describe("model refresh reliability", () => {
 
     const second = await getDevecoProviderConfig("mock-token")
     expect(second.models?.["Known"]).toBeDefined()
-    expect(second.models?.["GLM-5.3"]).toBeUndefined()
+    expect(second.models?.["DeepSeek-V4.1-Flash-1017"]).toBeUndefined()
 
     // The failure cooldown prevents hammering the gateway on every request.
     const third = await getDevecoProviderConfig("mock-token")
@@ -186,7 +186,7 @@ describe("model refresh reliability", () => {
     tempConfigDir()
     globalThis.fetch = (async () => new Response("nope", { status: 500 })) as typeof fetch
     const cfg = await getDevecoProviderConfig("mock-token")
-    expect(cfg.models?.["GLM-5.3"]).toBeDefined()
+    expect(cfg.models?.["DeepSeek-V4.1-Flash-1017"]).toBeDefined()
   })
 
   it("shares one refresh across concurrent callers", async () => {

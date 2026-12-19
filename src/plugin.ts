@@ -25,21 +25,18 @@ import {
   PROVIDER_ID,
   defaultProjectId,
   encodeAgentName,
-  exposedModelId,
   type ModelInfo,
   newUpstreamTaskId,
   normalizeAffinityId,
   normalizeClientLanguage,
   type ProviderInfo,
   log,
-  upstreamModelId,
   upstreamSessionId,
 } from "./config.js"
 import { createLoginService } from "./auth-login.js"
 import { JsonTokenStore } from "./token-store.js"
 import { getDevecoProviderConfig, loadPersistedModels, resetModelCache } from "./models.js"
 import { DevEcoProxy, conversationKey } from "./proxy.js"
-import { applyVisionRouting } from "./vision-routing.js"
 import { normalizeOpenAIChatBody } from "./openai-normalize.js"
 import { envFetch } from "./env-fetch.js"
 
@@ -155,13 +152,6 @@ export function mergeModels(
   return merged
 }
 
-/** Rename catalog keys to the public ids clients select from. */
-function exposeModelCatalog(models: Record<string, ModelInfo>): Record<string, ModelInfo> {
-  const exposed: Record<string, ModelInfo> = {}
-  for (const [id, info] of Object.entries(models)) exposed[exposedModelId(id)] = info
-  return exposed
-}
-
 export function applyConfigHook(cfg: {
   provider?: Record<string, unknown>
   small_model?: string
@@ -172,11 +162,10 @@ export function applyConfigHook(cfg: {
 
     const persisted = loadPersistedModels()
     const persistedModels = persisted?.config.models
-    const catalog = exposeModelCatalog(
+    const catalog =
       persistedModels && Object.keys(persistedModels).length > 0
         ? persistedModels
-        : DEVECO_DEFAULTS.provider.models,
-    )
+        : DEVECO_DEFAULTS.provider.models
 
     const existing = cfg.provider[PROVIDER_ID]
     if (!existing) {
@@ -191,14 +180,9 @@ export function applyConfigHook(cfg: {
       cfg.provider[PROVIDER_ID] = provider
     } else if (typeof existing === "object") {
       // A user-owned entry keeps its own fields (baseURL, options, …); only the
-      // model list is merged into it. Rename legacy bare ids before merging so
-      // an existing `GLM-5.3` override lands on the exposed `GLM-5.3-DevEco`.
+      // model list is merged into it.
       const entry = existing as Record<string, unknown>
-      const userModels =
-        entry.models && typeof entry.models === "object"
-          ? exposeModelCatalog(entry.models as Record<string, ModelInfo>)
-          : entry.models
-      entry.models = mergeModels({ ...catalog }, userModels)
+      entry.models = mergeModels({ ...catalog }, entry.models)
     }
 
     // opencode resolves the small model from this top-level field (the DevEco
@@ -207,7 +191,7 @@ export function applyConfigHook(cfg: {
     // the model DevEco intends. A user-set small_model wins.
     const small = persisted?.taskMap?.small_model
     if (small && typeof small === "string" && !cfg.small_model) {
-      cfg.small_model = `${PROVIDER_ID}/${exposedModelId(small)}`
+      cfg.small_model = `${PROVIDER_ID}/${small}`
     }
   } catch (err) {
     log.error("config hook failed", { error: String(err) })
@@ -301,15 +285,8 @@ function buildAuthedFetch(
     if (typeof init?.body === "string") {
       try {
         const parsed = JSON.parse(init.body) as Record<string, unknown>
-        let modelRewritten = false
         if (typeof parsed.model === "string") {
           upstreamModel = parsed.model
-          const upstream = upstreamModelId(upstreamModel)
-          if (upstream !== upstreamModel) {
-            parsed.model = upstream
-            upstreamModel = upstream
-            modelRewritten = true
-          }
         }
         if (parsed.stream === true) streamBody = true
 
@@ -319,15 +296,10 @@ function buildAuthedFetch(
           headers.get("x-session-id")
         convKey = (explicit && normalizeAffinityId(explicit)) || conversationKey(parsed)
 
-        // Same DevEco quirks as the proxy: role/token-cap/tool_choice rewrites
-        // and the transparent vision fallback.
+        // Same DevEco quirks as the proxy: role/token-cap/tool_choice rewrites.
         const normalized = normalizeOpenAIChatBody(parsed)
-        const routing = applyVisionRouting(normalized.body)
-        if (routing) {
-          upstreamModel = routing.upstreamModel
-          if (routing.rerouted || routing.imagesStripped || normalized.changed || modelRewritten) {
-            bodyForFetch = JSON.stringify(routing.body)
-          }
+        if (normalized.changed) {
+          bodyForFetch = JSON.stringify(normalized.body)
         }
 
         if (!streamBody) {

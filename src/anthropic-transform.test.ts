@@ -203,14 +203,14 @@ describe("openaiChatToAnthropic", () => {
   it("converts basic text response", () => {
     const response = {
       id: "chatcmpl-123",
-      model: "GLM-5.1",
+      model: "DeepSeek-V4.1-Flash-1017",
       choices: [{
         message: { role: "assistant", content: "Hello!" },
         finish_reason: "stop",
       }],
       usage: { prompt_tokens: 10, completion_tokens: 5 },
     }
-    const result = openaiChatToAnthropic(response, "GLM-5.1")
+    const result = openaiChatToAnthropic(response, "DeepSeek-V4.1-Flash-1017")
     expect(result.type).toBe("message")
     expect(result.role).toBe("assistant")
     expect(result.content).toEqual([{ type: "text", text: "Hello!" }])
@@ -222,13 +222,13 @@ describe("openaiChatToAnthropic", () => {
   it("converts reasoning content", () => {
     const response = {
       id: "chatcmpl-123",
-      model: "GLM-5.1",
+      model: "DeepSeek-V4.1-Flash-1017",
       choices: [{
         message: { role: "assistant", content: "Answer", reasoning: "Let me think..." },
         finish_reason: "stop",
       }],
     }
-    const result = openaiChatToAnthropic(response, "GLM-5.1")
+    const result = openaiChatToAnthropic(response, "DeepSeek-V4.1-Flash-1017")
     expect(result.content).toHaveLength(2)
     expect(result.content[0]).toEqual({ type: "thinking", thinking: "Let me think..." })
     expect(result.content[1]).toEqual({ type: "text", text: "Answer" })
@@ -237,7 +237,7 @@ describe("openaiChatToAnthropic", () => {
   it("converts tool calls", () => {
     const response = {
       id: "chatcmpl-123",
-      model: "GLM-5.1",
+      model: "DeepSeek-V4.1-Flash-1017",
       choices: [{
         message: {
           role: "assistant",
@@ -251,7 +251,7 @@ describe("openaiChatToAnthropic", () => {
         finish_reason: "tool_calls",
       }],
     }
-    const result = openaiChatToAnthropic(response, "GLM-5.1")
+    const result = openaiChatToAnthropic(response, "DeepSeek-V4.1-Flash-1017")
     expect(result.stop_reason).toBe("tool_use")
     expect(result.content[0]).toEqual({
       type: "tool_use",

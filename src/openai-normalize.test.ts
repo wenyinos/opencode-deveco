@@ -69,7 +69,7 @@ describe("normalizeOpenAIToolChoice", () => {
 describe("normalizeOpenAIDeveloperRole", () => {
   it("downgrades every developer message to system, content intact", () => {
     const body = {
-      model: "GLM-5.1",
+      model: "DeepSeek-V4.1-Flash-1017",
       messages: [
         { role: "developer", content: "You are a coding agent." },
         { role: "user", content: "hi" },
@@ -138,12 +138,6 @@ describe("normalizeOpenAIMaxTokens", () => {
 })
 
 describe("normalizeOpenAIOutputLimit", () => {
-  it("clamps GLM output caps to the channel's 32K", () => {
-    const r = normalizeOpenAIOutputLimit({ model: "GLM-5.3", max_tokens: 131_072 })
-    expect(r.changed).toBe(true)
-    expect(r.body.max_tokens).toBe(32_000)
-  })
-
   it("clamps DeepSeek output caps to the channel's 131,072", () => {
     const r = normalizeOpenAIOutputLimit({ model: "DeepSeek-V4.1-Flash-1017", max_tokens: 200_000 })
     expect(r.changed).toBe(true)
@@ -151,17 +145,17 @@ describe("normalizeOpenAIOutputLimit", () => {
   })
 
   it("leaves smaller caps, unknown models and absent caps untouched", () => {
-    const small = { model: "GLM-5.3", max_tokens: 32_000 }
+    const small = { model: "DeepSeek-V4.1-Flash-1017", max_tokens: 131_072 }
     expect(normalizeOpenAIOutputLimit(small).body).toBe(small)
     const unknown = { model: "mystery-model", max_tokens: 200_000 }
     expect(normalizeOpenAIOutputLimit(unknown).body).toBe(unknown)
-    const absent = { model: "GLM-5.3" }
+    const absent = { model: "DeepSeek-V4.1-Flash-1017" }
     expect(normalizeOpenAIOutputLimit(absent).body).toBe(absent)
   })
 
   it("runs after the max_completion_tokens alias is rewritten", () => {
-    const r = normalizeOpenAIChatBody({ model: "GLM-5.3", max_completion_tokens: 100_000 })
-    expect(r.body.max_tokens).toBe(32_000)
+    const r = normalizeOpenAIChatBody({ model: "DeepSeek-V4.1-Flash-1017", max_completion_tokens: 200_000 })
+    expect(r.body.max_tokens).toBe(131_072)
     expect("max_completion_tokens" in r.body).toBe(false)
   })
 })
@@ -305,14 +299,14 @@ describe("normalizeOpenAIReasoningEffort against a cached model config", () => {
           body: {
             inner_models: [
               {
-                model_configs: [
-                  {
-                    model_id: "GLM-5.3",
-                    thinking_mode: "on",
-                    reasoning_effort: '{"level":["low","high","max"],"default":"high"}',
-                  },
-                  { model_id: "Qwen3_5_397B_A17B_w8a8_single", thinking_mode: "on" },
-                ],
+                  model_configs: [
+                    {
+                      model_id: "DeepSeek-V4.1-Flash-1017",
+                      thinking_mode: "on",
+                      reasoning_effort: '{"level":["low","high","max"],"default":"high"}',
+                    },
+                    { model_id: "Qwen3_5_397B_A17B_w8a8_single", thinking_mode: "on" },
+                  ],
               },
             ],
           },
@@ -324,14 +318,14 @@ describe("normalizeOpenAIReasoningEffort against a cached model config", () => {
 
   it("snaps an undeclared tier instead of letting it land on undefined behaviour", async () => {
     await primeConfig()
-    const r = normalizeOpenAIReasoningEffort({ model: "GLM-5.3", reasoning_effort: "medium" })
+    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1017", reasoning_effort: "medium" })
     expect(r.changed).toBe(true)
     expect(r.body.reasoning_effort).toBe("high")
   })
 
   it("leaves a declared tier alone", async () => {
     await primeConfig()
-    const r = normalizeOpenAIReasoningEffort({ model: "GLM-5.3", reasoning_effort: "max" })
+    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1017", reasoning_effort: "max" })
     expect(r.changed).toBe(false)
   })
 
@@ -348,14 +342,14 @@ describe("normalizeOpenAIReasoningEffort against a cached model config", () => {
 
   it("drops an unknown tier instead of letting the upstream validator reject it", async () => {
     await primeConfig()
-    const r = normalizeOpenAIReasoningEffort({ model: "GLM-5.3", reasoning_effort: "turbo" })
+    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1017", reasoning_effort: "turbo" })
     expect(r.changed).toBe(true)
     expect("reasoning_effort" in r.body).toBe(false)
   })
 
   it("maps off onto a declared tier when the model has one", async () => {
     await primeConfig()
-    const r = normalizeOpenAIReasoningEffort({ model: "GLM-5.3", reasoning_effort: "off" })
+    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1017", reasoning_effort: "off" })
     expect(r.body.reasoning_effort).toBe("low")
   })
 })

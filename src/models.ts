@@ -226,11 +226,9 @@ const REFRESH_RETRY_COOLDOWN_MS = 30 * 1000
 export async function getDevecoProviderConfig(accessToken: string): Promise<ProviderInfo> {
   if (cachedConfig && Date.now() - cachedConfigAt < CACHE_TTL_MS) return cachedConfig
 
-  // Keep this semantic intentionally: upstream puts the vision-only model
-  // (tool_call: none) into task_default_model_map.blacklist, so
-  // the public list keeps the text models that support the full agent/tool
-  // loop. The hidden VL model is still used internally as the image fallback
-  // (src/vision-routing.ts), so no blacklist change is needed.
+  // Upstream puts vision-only models (tool_call: none) into
+  // task_default_model_map.blacklist, so the public list keeps the models that
+  // support the full agent/tool loop.
   const defaultBlacklist =
     DEVECO_DEFAULTS.taskDefaultModelMap.blacklist?.split(",") ?? []
   const fallback = () => filterBlacklist({ ...DEVECO_DEFAULTS.provider.models }, defaultBlacklist)
@@ -287,17 +285,6 @@ export function getTaskDefaultModelMap(): Record<string, string> {
 }
 
 /**
- * Model ids the upstream declares as text-input-only, derived from the cached
- * model config — `input_modalities` is the authoritative answer, so a model the
- * upstream adds (or whose modalities change) is classified correctly without a
- * code change.
- *
- * Returns null when no config is cached (cold start, offline, not logged in),
- * which tells the caller to fall back to its static list. A cached config wins
- * even when it yields an empty set: "no text-only models" is then the
- * upstream's own statement, not a gap to fill in.
- */
-/**
  * The effort tiers the cloud declared for a model, or null when it declared
  * none (or nothing is cached). A client speaking the wider OpenAI vocabulary
  * can name a tier the model never advertised; callers snap such a request onto
@@ -308,19 +295,6 @@ export function reasoningLevelsFromConfig(modelId: string): string[] | null {
   if (!variants) return null
   const levels = Object.keys(variants)
   return levels.length > 0 ? levels : null
-}
-
-export function textOnlyModelsFromConfig(): Set<string> | null {
-  const models = cachedConfig?.models
-  if (!models) return null
-  const ids = new Set<string>()
-  for (const [id, info] of Object.entries(models)) {
-    const input = info.modalities?.input
-    if (Array.isArray(input) && input.length > 0 && !input.includes("image")) {
-      ids.add(id)
-    }
-  }
-  return ids
 }
 
 // ---------------------------------------------------------------------------

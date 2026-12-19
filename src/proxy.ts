@@ -29,7 +29,6 @@ import {
   UPSTREAM_IDLE_TIMEOUT_MS,
   defaultProjectId,
   encodeAgentName,
-  exposedModelId,
   log,
   newUpstreamTaskId,
   maxConcurrency,
@@ -40,7 +39,6 @@ import {
   queueRetryDelayMs,
   queueWaitMaxMs,
   toolImprovementEnabled,
-  upstreamModelId,
   upstreamSessionId,
 } from "./config.js"
 import {
@@ -58,7 +56,6 @@ import {
   openaiChatStreamToAnthropic,
   type AnthropicRequest,
 } from "./anthropic-transform.js"
-import { applyVisionRouting } from "./vision-routing.js"
 import { normalizeOpenAIChatBody } from "./openai-normalize.js"
 import { envFetch } from "./env-fetch.js"
 import { appendLimitHint, describeUpstreamLimitError } from "./upstream-limit.js"
@@ -923,7 +920,7 @@ export class DevEcoProxy {
         // schema does not standardize these fields, but compatible agents can
         // read them; clients that ignore them fall back to their own registry.
         const data = Object.entries(cfg.models ?? {}).map(([id, info]) => ({
-          id: exposedModelId(id),
+          id,
           object: "model",
           ...(info.limit?.context ? { context_length: info.limit.context } : {}),
           ...(info.limit?.output ? { max_output_tokens: info.limit.output } : {}),
@@ -1037,7 +1034,6 @@ export class DevEcoProxy {
     let model = "?"
     let convKey = crypto.randomUUID().replace(/-/g, "")
     let parsedBody: Record<string, unknown> | null = null
-    let modelRewritten = false
     try {
       const parsed = JSON.parse(bodyBuffer.toString("utf8"))
       if (parsed && typeof parsed === "object") {
@@ -1048,17 +1044,9 @@ export class DevEcoProxy {
         if (obj.stream !== true) stream = false
         if (typeof obj.model === "string") {
           model = obj.model
-          // The public name carries the -DevEco suffix; the wire protocol
-          // still expects the bare upstream id.
-          const upstream = upstreamModelId(model)
-          if (upstream !== model) {
-            obj.model = upstream
-            modelRewritten = true
-          }
         }
-        // Prefer an explicit client session id; otherwise hash the ORIGINAL
-        // body (vision rerouting may rewrite messages upstream, but the
-        // conversation identity must stay stable).
+        // Prefer an explicit client session id; otherwise hash the request
+        // body so the conversation identity stays stable.
         convKey = this.sessionKeyFromRequest(req) ?? conversationKey(parsed)
         parsedBody = obj
       }
@@ -1108,36 +1096,16 @@ export class DevEcoProxy {
 
     // DevEco rejects several OpenAI-side shapes (the "developer" role, the
     // tool_choice object form) and ignores max_completion_tokens; rewrite them
-    // all before anything else. The vision fallback below may then strip tools
-    // entirely.
+    // all before forwarding.
     let routedBody: Record<string, unknown> | null = null
     if (parsedBody) {
       const normalized = normalizeOpenAIChatBody(parsedBody)
-      // A renamed model id must be re-serialized even when no other rewrite
-      // fired, or the exposed name would reach the upstream unchanged.
-      if (normalized.changed || modelRewritten) routedBody = normalized.body
+      if (normalized.changed) routedBody = normalized.body
     }
 
-    // Vision fallback: a text-only model asking about an image in the newest
-    // user message goes to the vision model instead; stale images in history
-    // are replaced with placeholders so GLM keeps working on later turns.
-    let upstreamModel = upstreamModelId(model)
-    let visionRerouted = false
     // fetch's BodyInit type under our DOM lib settings doesn't accept Buffer/
     // Uint8Array directly, but node's fetch accepts raw bytes at runtime.
     let bodyInit = bodyBuffer as unknown as BodyInit
-    const bodyForRouting = routedBody ?? parsedBody
-    if (bodyForRouting) {
-      const routing = applyVisionRouting(bodyForRouting)
-      if (routing) {
-        upstreamModel = routing.upstreamModel
-        visionRerouted = routing.rerouted
-        if (routing.rerouted || routing.imagesStripped) {
-          routedBody = routing.body
-          bodyInit = Buffer.from(JSON.stringify(routedBody)) as unknown as BodyInit
-        }
-      }
-    }
     if (routedBody) {
       bodyInit = Buffer.from(JSON.stringify(routedBody)) as unknown as BodyInit
     }
@@ -1163,10 +1131,7 @@ export class DevEcoProxy {
       return
     }
     const ctx = { model, stream, upstreamUrl, t0: Date.now() }
-    log.info(
-      `-> POST ${stream ? "stream" : "no-stream"} model=${model}` +
-        (visionRerouted ? ` → vision:${upstreamModel}` : ""),
-    )
+    log.info(`-> POST ${stream ? "stream" : "no-stream"} model=${model}`)
 
     const budget = idleBudget(UPSTREAM_IDLE_TIMEOUT_MS)
     const maxQueueWaitMs = queueWaitMaxMs()
@@ -1270,7 +1235,7 @@ export class DevEcoProxy {
             }
           }
 
-          response = await this.annotateLimitError(response, upstreamModel)
+          response = await this.annotateLimitError(response, model)
           response = await this.normalizeUpstreamError(response)
           responseToPipe = response
           break
@@ -1300,7 +1265,7 @@ export class DevEcoProxy {
       }
       if (!responseToPipe) return
       if (queueWait.headersStarted && responseToPipe.status >= 400) {
-        await this.respondStreamErrorAfterHeaders(res, "openai", responseToPipe, upstreamModel)
+        await this.respondStreamErrorAfterHeaders(res, "openai", responseToPipe, model)
         return
       }
 
@@ -1318,7 +1283,7 @@ export class DevEcoProxy {
       budget.done()
       // Hand the slot over only once DevEco confirms its queue slot is gone
       // (bounded inside exitQueue), and only after this turn stopped streaming.
-      await this.exitQueue(sessionId, chatId, upstreamModel, accessToken, taskId)
+      await this.exitQueue(sessionId, chatId, model, accessToken, taskId)
       this.gate.release()
     }
   }
@@ -1349,8 +1314,6 @@ export class DevEcoProxy {
 
     const isStream = anthropicReq.stream === true
     const model = anthropicReq.model
-    // Accept the public -DevEco name while keeping the upstream id on the wire.
-    anthropicReq.model = upstreamModelId(model)
 
     // Timezone check first, exactly as on the OpenAI path: no credentials
     // needed, so a blocked request never starts a login.
@@ -1384,11 +1347,7 @@ export class DevEcoProxy {
     // Same DevEco quirk rewrites as the OpenAI path — this body was built here,
     // not received from a client, so nothing else would apply them.
     const normalized = normalizeOpenAIChatBody(openaiReq as unknown as Record<string, unknown>)
-    // Same vision fallback as the OpenAI path, applied to the transformed body.
-    const routing = applyVisionRouting(normalized.body)
-    const openaiBody = JSON.stringify(routing?.body ?? normalized.body)
-    const upstreamModel = routing?.upstreamModel ?? upstreamModelId(model)
-    const visionRerouted = routing?.rerouted === true
+    const openaiBody = JSON.stringify(normalized.body)
 
     const upstreamPath = isStream
       ? `${DEVECO_API_PREFIX}/chat/completions`
@@ -1424,10 +1383,7 @@ export class DevEcoProxy {
       return
     }
     const t0 = Date.now()
-    log.info(
-      `-> POST anthropic/${isStream ? "stream" : "no-stream"} model=${model}` +
-        (visionRerouted ? ` → vision:${upstreamModel}` : ""),
-    )
+    log.info(`-> POST anthropic/${isStream ? "stream" : "no-stream"} model=${model}`)
 
     const budget = idleBudget(UPSTREAM_IDLE_TIMEOUT_MS)
     const maxQueueWaitMs = queueWaitMaxMs()
@@ -1450,7 +1406,7 @@ export class DevEcoProxy {
     }
     const finishTurn = async (): Promise<void> => {
       budget.done()
-      await this.exitQueue(sessionId, chatId, upstreamModel, accessToken, taskId)
+      await this.exitQueue(sessionId, chatId, model, accessToken, taskId)
       this.gate.release()
     }
 
@@ -1574,12 +1530,12 @@ export class DevEcoProxy {
     if (!upstream.ok) {
       void finishTurn()
       if (queueWait.headersStarted) {
-        await this.respondStreamErrorAfterHeaders(res, "anthropic", upstream, upstreamModel)
+        await this.respondStreamErrorAfterHeaders(res, "anthropic", upstream, model)
         return
       }
       const errText = await upstream.text().catch(() => "")
       log.error(`anthropic upstream error: HTTP ${upstream.status}`, { body: errText.slice(0, 200) })
-      const limitHint = describeUpstreamLimitError(upstream.status, errText, upstreamModel)
+      const limitHint = describeUpstreamLimitError(upstream.status, errText, model)
       const overflow = contextOverflowMessageFromBody(errText)
       const classified = overflow ? null : classifyUpstreamErrorFromBody(errText)
       const errorType = overflow || classified?.kind === "credit" || classified?.kind === "model"

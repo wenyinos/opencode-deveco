@@ -15,7 +15,7 @@
 // ignored, which leaves the model free to generate up to its own default cap —
 // long enough for the non-streaming gateway to drop the connection.
 //
-// DevEco's GLM models think inline: the reasoning is written into `content` and
+// Some DevEco models think inline: the reasoning is written into `content` and
 // closed by a stray `</think>` (no opening tag), so clients render the model
 // talking to itself as part of the answer. Setting
 // `chat_template_kwargs.enable_thinking` makes the upstream report that
@@ -163,14 +163,15 @@ export function normalizeOpenAIOutputLimit(
 }
 
 /** Effort tiers weakest to strongest, mirroring the upstream plugin's order
- * (transform.ts: OPENAI_EFFORTS plus GLM's `max`). */
+ * (transform.ts: OPENAI_EFFORTS plus the `max` tier DevEco models declare). */
 const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 /**
  * Snap a client-supplied effort onto a tier the model's cloud config declares.
  * Generic clients speak the wider OpenAI vocabulary — opencode's defaults, and
  * this proxy's own Anthropic budget mapping, both produce `medium` — while the
- * cloud declares only what the model understands (GLM-5.3: low|high|max). A
+ * cloud declares only what the model understands (current models:
+ * `low|high|max`). A
  * tier outside that list is not rejected; it silently lands on undefined
  * behaviour, which measured as the *heaviest* reasoning of all tiers (medium →
  * 352 chars vs high → 103). Ties go to the stronger tier so a snap never
@@ -204,7 +205,7 @@ export function snapEffortToDeclared(value: string, levels: string[]): string {
  *
  * When the cloud declares nothing (a model without effort support, or no
  * config cached yet), "none"/"off" is expressed as thinking:{type:"disabled"}
- * — which today's GLM models ignore, but which is the correct way to say it
+ * — which some models ignore, but which is the correct way to say it
  * and will work the day the upstream honours it. A value from the standard
  * OpenAI vocabulary is passed through; anything the proxy cannot recognise is
  * dropped so the upstream default applies instead of a validation error.
@@ -270,12 +271,11 @@ export function normalizeOpenAIReasoningEffort(
 }
 
 /**
- * DevEco's GLM models think *inline*: the reasoning is written into `content`
+ * Some DevEco models think *inline*: the reasoning is written into `content`
  * and closed by a stray `</think>` with no opening tag, so a client renders the
  * model talking to itself as part of the answer. The upstream chat template
  * routes that reasoning to `reasoning_content` instead when `enable_thinking`
- * is set — verified with GLM-5.3, harmless for DeepSeek (which already reports
- * `reasoning_content`) and the VL fallback
+ * is set — harmless for models that already report `reasoning_content`
  * — and `anthropic-transform.ts` already maps `reasoning_content` onto a
  * thinking block, so both wire protocols end up with clean content.
  *
@@ -283,7 +283,7 @@ export function normalizeOpenAIReasoningEffort(
  * is not a thinking switch: the level (`reasoning_effort`) passes through
  * untouched, and these models cannot stop thinking upstream anyway
  * (`enable_thinking:false` and `thinking:{type:"disabled"}` were both measured
- * to have no effect on GLM-5.3). A client that set the flag itself keeps its
+ * to have no effect). A client that set the flag itself keeps its
  * choice.
  */
 export function normalizeOpenAIThinkingSplit(

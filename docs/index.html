@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>opencode-deveco · 在标准 opencode 里使用 DevEco Code 的模型</title>
-<meta name="description" content="把华为 DevEco Code 的模型（GLM-5.3 / GLM-5.1 / 视觉模型）无侵入地接进 opencode、Claude Code 及任何 OpenAI 兼容客户端。">
+<meta name="description" content="把华为 DevEco Code 的模型（DeepSeek-V4.1-Flash-1017）无侵入地接进 opencode、Claude Code 及任何 OpenAI 兼容客户端。">
 <style>
   :root {
     --bg: #070b12;
@@ -197,7 +197,7 @@
       <h1>opencode-deveco</h1>
       <div class="tagline">在标准 opencode 里，用上华为 DevEco Code 的模型</div>
       <p class="lede">
-        把 <b>DevEco Code</b> 的模型能力 —— <b>GLM-5.3</b> / <b>GLM-5.1</b> / 视觉模型 ——
+        把 <b>DevEco Code</b> 的模型能力 —— <b>DeepSeek-V4.1-Flash-1017</b> ——
         无侵入地接进 opencode、Claude Code 以及任何 OpenAI 兼容客户端。
         一条本地代理，一个端口，不改 opencode 一行源码。
       </p>
@@ -257,24 +257,20 @@
         </div>
 
         <div class="card g">
-          <h3>🖼️ 识图自动路由</h3>
-          <p>文本模型收到图片会被上游拒绝，代理会<b>透明改道</b>到视觉模型（Qwen3-VL）并把答案原样带回；
-          下一轮无图时自动切回。哪些模型算"文本-only"跟随云端 <code>input_modalities</code>，
-          上游新增模型无需改代码。</p>
+          <h3>🖼️ 原生多模态</h3>
+          <p>DeepSeek-V4.1-Flash-1017 原生支持文本、图片、视频输入，并可选低价/高档思考强度。</p>
         </div>
 
         <div class="card">
           <h3>🧠 思考不再混进正文</h3>
-          <p>DevEco 的 GLM 会把"自言自语"写进正文并以 <code>&lt;/think&gt;</code> 收尾。
-          代理请求上游把它放到独立通道：OpenAI 侧是 <code>reasoning_content</code>，
+          <p>发生思考泄漏时，代理把思考放到独立通道：OpenAI 侧是 <code>reasoning_content</code>，
           Anthropic 侧是标准 <code>thinking</code> block；历史里的残留也会被清理，多轮不再累积污染。</p>
         </div>
 
         <div class="card a">
           <h3>🎚️ 思考档位如实生效</h3>
-          <p>云端为每个模型声明的档位（GLM-5.3 为 <code>low/high/max</code>）成为客户端可选项，
-          默认档随请求下发。越界档位会就近映射 —— 实测 <code>medium</code> 原本静默落到最重档，
-          现在正确落在 high。该关思考时不擅自关，级别永远如实回传。</p>
+          <p>云端为每个模型声明的档位（DeepSeek-V4.1-Flash-1017 为 <code>low/high/max</code>）成为客户端可选项，
+          默认档随请求下发。越界档位会就近映射，该关思考时不擅自关，级别永远如实回传。</p>
         </div>
 
         <div class="card g">
@@ -337,7 +333,7 @@
 <span class="k">curl</span> <span class="s">http://127.0.0.1:17128/v2/login</span>
 
 <span class="c"># 4. 用起来</span>
-<span class="k">opencode</span> run <span class="s">"say hi"</span> -m deveco/GLM-5.3</pre>
+<span class="k">opencode</span> run <span class="s">"say hi"</span> -m deveco/DeepSeek-V4.1-Flash-1017</pre>
       </div>
       <p class="poster-hint" style="text-align:left;margin-top:18px">
         需要 Node 20+；模型列表、思考档位会随云端自动同步，无需手工维护。

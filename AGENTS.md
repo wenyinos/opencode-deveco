@@ -59,8 +59,8 @@ opencode 已发布的二进制**不加载外部插件的 auth hooks**。实际�
 - 必需 headers:`Authorization: Bearer`、`Chat-Id`(32 位去连字符 UUID)、`lang`、`User-Agent`、`accept-language`
 - 网关亲和 headers(对齐上游 `a0090b2d6`/`a074b2c6b`):`x-deveco-session`、`x-deveco-task`(每轮 id,推理与 exitSessionQueue 必须用同一个)、`x-deveco-client`(`deveco-code@<version>`);`x-deveco-project` 客户端没有时由 `defaultProjectId()` 生成 40 位 SHA1(`DEVECO_PROJECT_ID` 可覆盖),`x-deveco-parent-session` 有则透传。`Session-Id`/`x-deveco-session` 用 `ses_` 前缀,`x-deveco-task` 用 `msg_` 前缀,`x-deveco-agent` 默认 `build`(客户端值经 `encodeAgentName()` 只编码一次),`lang` 从 `x-opencode-language` 归一化为 `cn`/`en`(缺省 `en`),`User-Agent` 为 `deveco/<PLUGIN_VERSION>`,与官方 CLI 的形状一致;旧 `Chat-Id`/`Session-Id` 保留兼容
 - 上游要求 `Session-Id` 不超过 32 字符(超过返回 `SSE request header Session-Id is too long`);客户端给的 `x-session-id`/`x-session-affinity`/`x-deveco-session` 必须过 `normalizeAffinityId()`(UUID 去连字符、超长稳定哈希),ZCode 发的就是 36 位 UUID
-- 对外模型 id 是 `GLM-5.3-DevEco` 和 `DeepSeek-V4.1-Flash-1017`(华为部署的 GLM 变体 + DeepSeek wire id);上游 wire 对 GLM 用 `GLM-5.3`(不是 `glm-5`),DeepSeek 保持原 id。DeepSeek 渠道权重为 `YDJaken/DeepSeek-V4.1-Flash-1017-w8a8` 社区量化(771.32B 检查点、基座 552B MoE、Apache-2.0)。GLM-5.1 已于 2026-12-13 从 `modelConfig` 移除,旧 `GLM-5.1`/`GLM-5.1-DevEco` 仅保留兼容映射,不再对外列出
-- 渠道声明上限:GLM-5.3 为 170K context / 32K output;DeepSeek-V4.1-Flash-1017 为 1,048,576 / 131,072;视觉兜底 Qwen3_5_397B_A17B_w8a8_single 为 32K / 8K。`/v2/models` 暴露 `context_length`/`max_output_tokens`,`openai-normalize.ts` 会按模型把 `max_tokens` clamp 到输出上限;静态兜底 `DEVECO_MODEL_LIMITS` 必须与渠道一致(保留 GLM-5.1 旧条目仅为兼容旧请求)
+- 对外模型 id 是 `DeepSeek-V4.1-Flash-1017`(DeepSeek wire id),原样透传不做后缀映射。DeepSeek 渠道权重为 `YDJaken/DeepSeek-V4.1-Flash-1017-w8a8` 社区量化(771.32B 检查点、基座 552B MoE、Apache-2.0)
+- 渠道声明上限:DeepSeek-V4.1-Flash-1017 为 1,048,576 context / 131,072 output。`/v2/models` 暴露 `context_length`/`max_output_tokens`,`openai-normalize.ts` 会按模型把 `max_tokens` clamp 到输出上限;静态兜底 `DEVECO_MODEL_LIMITS` 必须与渠道一致
 - 上下文溢出:流式为 HTTP 200 + SSE `event: error`,`error.type=OverLimitRequestBody`、`error.code="400"`;非流式为 HTTP 400 同形错误。`context-overflow.ts` 统一改写成 `context_length_exceeded` / `invalid_request_error`(仅有本地化文案时补一句客户端认识的英文),否则客户端只看到 UnknownError、不会自动 compact。OpenAI 路径逐行改写 SSE,Anthropic 路径发 `invalid_request_error` 错误事件
 - 网关错误分类:`InvalidModel` → `model_not_found`/`invalid_request_error`;`QueueCapacityExceeded` → `rate_limit_exceeded`/`rate_limit_error`;`CreditExhausted`/`insufficient_credit` → `insufficient_credit`。`upstream-error.ts` 负责 OpenAI 流式/非流式和 Anthropic 路径的改写;保留网关原文,原始 JSON/堆栈不当作消息
 - 高负载排队:上游提示 `The model is currently under high demand... position N of the queue`(或中文排队/第 N 位)时,官方客户端是识别为 `QueueError` 后每 5 秒重试整次请求(不受普通 5 次重试上限)。代理在首事件前用 `queue-wait.ts` 的 `peekSseQueueWait` 拦截:保持客户端连接(流式写 `: queue-waiting` 注释),每 5 秒重试同一上游请求,复用 `Session-Id`/`Chat-Id`/`x-deveco-task`,整个回合结束才调用一次 `exitSessionQueue`。上限 `DEVECO_QUEUE_WAIT_MAX_SEC`(默认 600,0 关闭):非流式/头未发返回 429+`Retry-After`,流式头已发则发 `rate_limit_error` SSE 事件。流中段才出现的排队事件无法回滚已发内容,归一化为 `rate_limit_error`/`rate_limit_exceeded`,不重放
@@ -68,8 +68,8 @@ opencode 已发布的二进制**不加载外部插件的 auth hooks**。实际�
 - **服务端按 (`Session-Id`, `Chat-Id`) 维护轮次状态**,每轮结束 POST `exitSessionQueue` 释放槽位(等待上限 3s);Chat-Id 以对话**首条 user 消息**为键(不是 `messages[0]`——那是 system prompt,易变会话会疯狂新开上游 session),`DEVECO_SESSION_KEY_MODE=system-first` 恢复旧行为;客户端可用 `x-session-id` 等头显式固定
 - 聊天用**空闲超时**(沉默 120s 才断,`UPSTREAM_IDLE_TIMEOUT_MS`),不能用总时长超时——`AbortSignal.timeout` 会掐断已在流的请求,长对话必然误伤;登录/token 接口是普通 20s 超时
 - 同一 jwtToken 不支持两个进程并发刷新,只能跑单实例
-- 推理档位:云端声明了档位的模型(GLM-5.3、DeepSeek-V4.1-Flash-1017,均为 low/high/max 默认 high)会把 OpenAI 标准档位就近吸附到声明档,未知值/非字符串/空值直接丢弃让上游走默认,不透传给校验器;未声明档位的模型(视觉兜底 Qwen)保留标准档位,`none`/`off` 映射为 `thinking:{type:"disabled"}`
-- 文本模型(`GLM-5.3`,`input_modalities: ["text"]`)收到含图请求会 403,代理自动改路由到视觉模型 `Qwen3_5_397B_A17B_w8a8_single`(`vision-routing.ts`;`DEVECO_VISION_MODEL` / `DEVECO_TEXT_ONLY_MODELS` 可覆盖);DeepSeek-V4.1-Flash-1017 支持文本/图片/视频输入,不参与识图转发;旧 `Qwen3_VL_235B_A22B_Instruct` 已对图片请求返回 400
+- 推理档位:云端声明了档位的模型(DeepSeek-V4.1-Flash-1017,low/high/max 默认 high)会把 OpenAI 标准档位就近吸附到声明档,未知值/非字符串/空值直接丢弃让上游走默认,不透传给校验器;未声明档位的模型保留标准档位,`none`/`off` 映射为 `thinking:{type:"disabled"}`
+- DeepSeek-V4.1-Flash-1017 原生支持文本/图片/视频输入(`input_modalities`),无需识图兜底路由
 - 并发控制:同时仅 1 个上游生成(`DEVECO_MAX_CONCURRENCY`),超出排队(上限 `DEVECO_MAX_QUEUE=3`,再超出直接 429),排队请求入场前冷却 `DEVECO_QUEUE_COOLDOWN_SEC`(默认 1s)。`/v2/status` 等元数据端点不排队
 
 ## 其他模块

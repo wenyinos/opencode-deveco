@@ -3,11 +3,11 @@
 // (deepseek: "OverLimitRequestBody" / "maximum input length"; other gateways:
 // "prompt length" or "context length"), so the check stays pattern-based.
 //
-// GLM models sometimes report a 403 ModelServiceError instead. That response is
+// Backends sometimes report a 403 ModelServiceError instead. That response is
 // indistinguishable from a genuine backend overload, so it is deliberately not
 // rewritten here.
 
-import { DEVECO_MODEL_LIMITS, exposedModelId } from "./config.js"
+import { DEVECO_MODEL_LIMITS } from "./config.js"
 
 const OVER_LIMIT_PATTERNS = [
   /OverLimitRequestBody/i,
@@ -24,7 +24,7 @@ export function describeUpstreamLimitError(
 ): string | null {
   if (status !== 400 && status !== 413) return null
   if (!OVER_LIMIT_PATTERNS.some((pattern) => pattern.test(bodyText))) return null
-  const label = model ? exposedModelId(model) : "this model"
+  const label = model ?? "this model"
   const limit = model ? DEVECO_MODEL_LIMITS[model] : undefined
   const detail = limit
     ? `This channel allows ${limit.context.toLocaleString("en-US")} context tokens for ${label}; reduce the prompt and retry.`

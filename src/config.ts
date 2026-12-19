@@ -44,26 +44,6 @@ export const DEVECO_MODEL_CONFIG_URL = `${DEVECO_BASE_URL}/codeGenie/modelConfig
 export const DEVECO_EXIT_QUEUE_URL = `${DEVECO_BASE_URL}/sse/codeGenie/exitSessionQueue`
 
 /**
- * Vision fallback for text-only models. GLM-5.3 cannot consume images (the
- * upstream request 403s with "Full inference timed out"), so the proxy
- * transparently reroutes a turn whose *new* user message contains an image to
- * this vision-capable model. Override with DEVECO_VISION_MODEL.
- *
- * The previous fallback (Qwen3_VL_235B_A22B_Instruct) now rejects image
- * requests with a 400 content-schema error; the upstream client moved to this
- * model in `c65aa159f`.
- */
-export const DEVECO_VISION_FALLBACK_MODEL = "Qwen3_5_397B_A17B_w8a8_single"
-
-/**
- * Vision fallback for text-only models. GLM-5.3 cannot consume images, while
- * DeepSeek-V4.1-Flash-1017 advertises text/image/video input, so only the GLM
- * id is listed as text-only. Override the set with
- * DEVECO_TEXT_ONLY_MODELS (comma-separated).
- */
-export const DEVECO_TEXT_ONLY_MODELS = ["GLM-5.3"]
-
-/**
  * How long the upstream may stay *silent* before we give up.
  *
  * This is deliberately not a total-duration budget: a long agentic turn can
@@ -174,52 +154,17 @@ export function toolImprovementEnabled(): boolean {
 }
 
 /**
- * Limits the DevEco channel declares for the currently listed models. These
- * are per-product caps, lower than the public specs: GLM-5.3 170K/32K,
- * DeepSeek-V4.1-Flash-1017 1,048,576/131,072. GLM-5.1 was removed from the
- * upstream modelConfig on 2026-12-13; its entry stays only so legacy alias
- * requests keep the old clamp and hint.
+ * Limits the DevEco channel declares for the currently listed model.
+ * DeepSeek-V4.1-Flash-1017 declares 1,048,576 context / 131,072 output.
  */
-export const DEVECO_GLM_CONTEXT_LIMIT = 170_000
-export const DEVECO_GLM_OUTPUT_LIMIT = 32_000
 export const DEVECO_DEEPSEEK_CONTEXT_LIMIT = 1_048_576
 export const DEVECO_DEEPSEEK_OUTPUT_LIMIT = 131_072
 
 export const DEVECO_MODEL_LIMITS: Record<string, { context: number; output: number }> = {
-  "GLM-5.3": { context: DEVECO_GLM_CONTEXT_LIMIT, output: DEVECO_GLM_OUTPUT_LIMIT },
   "DeepSeek-V4.1-Flash-1017": {
     context: DEVECO_DEEPSEEK_CONTEXT_LIMIT,
     output: DEVECO_DEEPSEEK_OUTPUT_LIMIT,
   },
-  // Legacy alias: no longer advertised, kept for old client configs.
-  "GLM-5.1": { context: DEVECO_GLM_CONTEXT_LIMIT, output: DEVECO_GLM_OUTPUT_LIMIT },
-}
-
-/**
- * Names shown to clients. DevEco serves Huawei-deployed GLM variants, not the
- * public Zhipu models, so the suffix makes the distinction explicit. The
- * upstream wire protocol still uses the bare ids in `DEVECO_MODEL_LIMITS`;
- * requests are normalized at ingress and the model list is renamed at egress.
- * DeepSeek's exposed id is already the wire id, so it needs no entry.
- */
-export const DEVECO_EXPOSED_MODEL_IDS: Record<string, string> = {
-  "GLM-5.3": "GLM-5.3-DevEco",
-  // Legacy alias for configs written before GLM-5.1 was retired.
-  "GLM-5.1": "GLM-5.1-DevEco",
-}
-
-const DEVECO_UPSTREAM_MODEL_IDS: Record<string, string> = Object.fromEntries(
-  Object.entries(DEVECO_EXPOSED_MODEL_IDS).map(([upstream, exposed]) => [exposed, upstream]),
-)
-
-/** Public name for an upstream model id (idempotent for unknown models). */
-export function exposedModelId(model: string): string {
-  return DEVECO_EXPOSED_MODEL_IDS[model] ?? model
-}
-
-/** Upstream id for a public model name (idempotent for unknown models). */
-export function upstreamModelId(model: string): string {
-  return DEVECO_UPSTREAM_MODEL_IDS[model] ?? model
 }
 
 /** The channel's output cap for an upstream model id, if it declares one. */
@@ -380,21 +325,6 @@ export const DEVECO_DEFAULTS = {
     api: DEVECO_API_BASE,
     env: [] as string[],
     models: {
-      "GLM-5.3": {
-        name: "GLM-5.3",
-        reasoning: true,
-        tool_call: true,
-        // The DevEco channel declares a lower per-product limit than the
-        // public Zhipu model; use the channel's numbers, not official specs.
-        limit: DEVECO_MODEL_LIMITS["GLM-5.3"],
-        modalities: { input: ["text"], output: ["text"] },
-        variants: {
-          low: { reasoningEffort: "low" },
-          high: { reasoningEffort: "high" },
-          max: { reasoningEffort: "max" },
-        },
-        options: { reasoningEffort: "high" },
-      },
       "DeepSeek-V4.1-Flash-1017": {
         name: "DeepSeek-V4.1-Flash-1017",
         reasoning: true,
@@ -408,17 +338,10 @@ export const DEVECO_DEFAULTS = {
         },
         options: { reasoningEffort: "high" },
       },
-      "Qwen3_5_397B_A17B_w8a8_single": {
-        name: "Qwen3_5_397B_A17B_w8a8_single",
-        limit: { context: 32768, output: 8192 },
-        modalities: { input: ["text", "image"], output: ["text"] },
-      },
     } satisfies Record<string, ModelInfo>,
   } satisfies ProviderInfo,
   taskDefaultModelMap: {
-    small_model: "GLM-5.3",
-    ui_verification: "Qwen3_5_397B_A17B_w8a8_single",
-    blacklist: "Qwen3_5_397B_A17B_w8a8_single",
+    small_model: "DeepSeek-V4.1-Flash-1017",
   } as Record<string, string>,
 } as const
 
