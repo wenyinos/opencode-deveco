@@ -331,7 +331,7 @@ export ANTHROPIC_MODEL=DeepSeek-V4.1-Flash-1017
 
 Claude Code 长会话跑几轮就报错的问题，以及登录相关的修复，是近期的主要工作。每一项的来龙去脉见 `git log`。
 
-- **独立运行，不依赖 opencode 包** —— 已移除 `@opencode-ai/plugin`，运行时依赖只剩 `undici`；插件入口改用本地结构类型（`src/plugin-types.ts`）。项目许可证已在包元数据、README、文档和海报中统一为 Apache-2.0。
+- **独立运行，不依赖 opencode 包** —— 已移除 `@opencode-ai/plugin`，运行时依赖只剩 `undici`；插件入口改用本地结构类型（`src/plugin-types.ts`）。项目许可证已在包元数据、README、文档和海报中统一为 MITNC-1.0。
 - **高负载排队会自动等待** —— 首字节之前收到 DevEco 的 `high demand` / `position N of the queue`（或中文“排队”）提示时，代理保持客户端请求不结束，每 5 秒用同一 `Session-Id` / `Chat-Id` / `x-deveco-task` 重试上游请求，期间不调用 `exitSessionQueue`。流式等待期间向客户端写 `: queue-waiting` 注释保活。超过 `DEVECO_QUEUE_WAIT_MAX_SEC`（默认 600；0 关闭等待）后返回 `rate_limit_error`：流式头未发出时是 HTTP 429 + `Retry-After`，头已发出则是 SSE 错误事件。流中段才出现的排队提示会被归一化为可重试的 `rate_limit_error`，不会静默重放已输出内容。
 - **网关错误已分类** —— `InvalidModel` 归一化为 `model_not_found`（`invalid_request_error`），`QueueCapacityExceeded` 归一化为 `rate_limit_exceeded`（`rate_limit_error`），`CreditExhausted` / `insufficient_credit` 统一为 `insufficient_credit`。OpenAI 与 Anthropic、流式与非流式都适用；保留网关原文，不把原始 JSON 或堆栈当作错误消息。
 - **模型目录刷新更可靠** —— 刷新失败时保留上一次成功获取的目录，而不是退回静态兜底；并发调用共享同一次刷新请求；失败后冷却 30 秒再重试，避免反复冲击网关。插件路径的后台刷新失败现在会记录日志，不再静默吞掉。
@@ -406,4 +406,4 @@ Claude Code 长会话跑几轮就报错的问题，以及登录相关的修复�
 
 ## 许可证
 
-Apache-2.0，详见 [LICENSE](./LICENSE)。
+MIT + NO CLAUDE License (MITNC-1.0)，详见 [LICENSE](./LICENSE)。
