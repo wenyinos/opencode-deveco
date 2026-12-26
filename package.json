@@ -3,7 +3,7 @@
   "version": "1.5.9",
   "description": "Standalone local proxy (with a forward-compatible opencode plugin entry) for DevEco Code (Huawei) account login and model access.",
   "type": "module",
-  "license": "Apache-2.0",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "./dist/index.js",
   "exports": {
     "./server": "./dist/index.js",

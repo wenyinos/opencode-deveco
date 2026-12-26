@@ -357,7 +357,7 @@ behind each.
 - **Runtime is standalone** — the package no longer depends on
   `@opencode-ai/plugin`; runtime dependencies are only `undici`, and the
   plugin entry uses local structural types (`src/plugin-types.ts`). The project
-  license is consistently Apache-2.0 across package metadata, README/docs, and
+  license is consistently MITNC-1.0 across package metadata, README/docs, and
   the poster.
 - **High-demand queue waits are transparent** — when DevEco reports
   `high demand` / `position N of the queue` (or the Chinese 排队 message) before
@@ -564,4 +564,4 @@ original design notes (written before the proxy pivot).
 
 ## License
 
-Apache-2.0. See [LICENSE](./LICENSE).
+MIT + NO CLAUDE License (MITNC-1.0). See [LICENSE](./LICENSE).
