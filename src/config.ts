@@ -155,13 +155,13 @@ export function toolImprovementEnabled(): boolean {
 
 /**
  * Limits the DevEco channel declares for the currently listed model.
- * DeepSeek-V4.1-Flash-1017 declares 1,048,576 context / 131,072 output.
+ * DeepSeek-V4.1-Flash-1214 declares 1,000,000 context / 131,072 output.
  */
-export const DEVECO_DEEPSEEK_CONTEXT_LIMIT = 1_048_576
+export const DEVECO_DEEPSEEK_CONTEXT_LIMIT = 1_000_000
 export const DEVECO_DEEPSEEK_OUTPUT_LIMIT = 131_072
 
 export const DEVECO_MODEL_LIMITS: Record<string, { context: number; output: number }> = {
-  "DeepSeek-V4.1-Flash-1017": {
+  "DeepSeek-V4.1-Flash-1214": {
     context: DEVECO_DEEPSEEK_CONTEXT_LIMIT,
     output: DEVECO_DEEPSEEK_OUTPUT_LIMIT,
   },
@@ -325,12 +325,12 @@ export const DEVECO_DEFAULTS = {
     api: DEVECO_API_BASE,
     env: [] as string[],
     models: {
-      "DeepSeek-V4.1-Flash-1017": {
-        name: "DeepSeek-V4.1-Flash-1017",
+      "DeepSeek-V4.1-Flash-1214": {
+        name: "DeepSeek-V4.1-Flash-1214",
         reasoning: true,
         tool_call: true,
-        limit: DEVECO_MODEL_LIMITS["DeepSeek-V4.1-Flash-1017"],
-        modalities: { input: ["text", "image", "video"], output: ["text"] },
+        limit: DEVECO_MODEL_LIMITS["DeepSeek-V4.1-Flash-1214"],
+        modalities: { input: ["text", "image"], output: ["text"] },
         variants: {
           low: { reasoningEffort: "low" },
           high: { reasoningEffort: "high" },
@@ -341,7 +341,7 @@ export const DEVECO_DEFAULTS = {
     } satisfies Record<string, ModelInfo>,
   } satisfies ProviderInfo,
   taskDefaultModelMap: {
-    small_model: "DeepSeek-V4.1-Flash-1017",
+    small_model: "DeepSeek-V4.1-Flash-1214",
   } as Record<string, string>,
 } as const
 

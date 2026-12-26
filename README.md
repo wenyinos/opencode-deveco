@@ -79,12 +79,12 @@ proxy. The `apiKey` is a placeholder — the proxy injects the real token.
         "apiKey": "opencode-oauth-dummy-key"
       },
       "models": {
-        "DeepSeek-V4.1-Flash-1017": {
-          "name": "DeepSeek-V4.1-Flash-1017",
+        "DeepSeek-V4.1-Flash-1214": {
+          "name": "DeepSeek-V4.1-Flash-1214",
           "reasoning": true,
           "tool_call": true,
-          "limit": { "context": 1048576, "output": 131072 },
-          "modalities": { "input": ["text", "image", "video"], "output": ["text"] }
+          "limit": { "context": 1000000, "output": 131072 },
+          "modalities": { "input": ["text", "image"], "output": ["text"] }
         }
       }
     }
@@ -212,26 +212,27 @@ tunnel is the intended way in — don't expose the port instead.
 ## Verify
 
 ```bash
-opencode models                                # should list deveco/DeepSeek-V4.1-Flash-1017
-opencode run "say hi" -m deveco/DeepSeek-V4.1-Flash-1017 # real request through the proxy
+opencode models                                # should list deveco/DeepSeek-V4.1-Flash-1214
+opencode run "say hi" -m deveco/DeepSeek-V4.1-Flash-1214 # real request through the proxy
 ```
 
-> The only exposed id is **`DeepSeek-V4.1-Flash-1017`** (DeepSeek's wire id).
+> The only exposed id is **`DeepSeek-V4.1-Flash-1214`** (DeepSeek's wire id).
 >
-> DeepSeek-V4.1-Flash-1017 natively accepts text, image and video input, so no
+> DeepSeek-V4.1-Flash-1214 natively accepts text and image input, so no
 > vision fallback routing is needed.
 
 ### About the channel model
 
 The DevEco channel currently exposes one public model, deployed on Ascend:
 
-| Exposed id | Channel model | Params | Weights | Quantization |
-|---|---|---:|---:|---|
-| `DeepSeek-V4.1-Flash-1017` | [`YDJaken/DeepSeek-V4.1-Flash-1017-w8a8`](https://www.modelscope.cn/models/YDJaken/DeepSeek-V4.1-Flash-1017-w8a8) | 771.32B (base 552B MoE) | ~743 GB repo / ~489 GB after conversion | W4 weights / W8 activations: int4 experts packed as int8 `[out/2, in]`, per-channel symmetric scale, `scale_bias` zero-point compensation |
+| Exposed id | Official model | Community quantization | Params | Weights | Quantization |
+|---|---|---|---:|---:|---|
+| `DeepSeek-V4.1-Flash-1214` | [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://www.modelscope.cn/models/deepseek-ai/DeepSeek-V4.1-Flash-1214) | [`Eco-Tech/DeepSeek-V4.1-Flash-1214-w4a8`](https://www.modelscope.cn/models/Eco-Tech/DeepSeek-V4.1-Flash-1214-w4a8) · [`YDJaken/DeepSeek-V4.1-Flash-1214-w4a8-Ascend`](https://www.modelscope.cn/models/YDJaken/DeepSeek-V4.1-Flash-1214-w4a8-Ascend) | 552B MoE (8B prefill / 16B decode active) | ~489 GB after w4a8 conversion (FP8/FP4 ~510 GB, w8a8 ~743 GB) | W4 weights / W8 activations: int4 experts packed as int8 `[out/2, in]`, per-channel symmetric scale, `scale_bias` zero-point compensation |
 
-- DeepSeek-V4.1-Flash-1017 is a community w8a8 quantization of the official `deepseek-ai/DeepSeek-V4.1-Flash-1017` (552B MoE, native 1M context, text+image input), targeting Ascend 910B/910C. The card reports 771.32B checkpoint parameters, ~743 GB repo / ~489 GB after conversion, and Apache-2.0; quantization fidelity has not been systematically published. The channel's `modelConfig` additionally declares video input, 1,048,576 context tokens and 131,072 output tokens, with `low` / `high` / `max` reasoning tiers (default `high`).
-- The card's Ascend notes: int4 expert weights are ~35 GB per card, KV cache per card rises from 2.85 GiB to 10.84 GiB, and 1M-token max concurrency improves up to 4.29×.
-- The card's base-model benchmarks: DeepSWE v1.1 77.0, Terminal-Bench 4.0 42.3, Apex Bench v1.1 72.1.
+- DeepSeek-V4.1-Flash-1214 is DeepSeek's upgraded release over 1017 (MIT License, 552B MoE, 8B prefill / 16B decode active, native 1M context, text+image input). The channel's `modelConfig` declares 1,000,000 context tokens, 131,072 output tokens, `text`/`image` input and `low` / `high` / `max` reasoning tiers (default `high`). No video modality is declared.
+- ModelScope hosts community w4a8 quantizations for Ascend (`Eco-Tech` MIT, `YDJaken` Apache-2.0). The YDJaken card notes int4 expert weights are ~35 GB per card, KV cache per card rises from 2.85 GiB to 10.84 GiB, and 1M-token max concurrency improves up to 4.29×.
+- Official DeepSeek-V4.1-Flash-1214 benchmarks (Claude Code harness): Terminal-Bench 4.1 61.1 (1017: 39.2), Terminal-Bench Science 0.1 46.5, SWE-sweep 13.1, OSWorld V2.1 83.3, THU-ResearchMath 65.7.
+- Quantization fidelity from the Eco-Tech card (A3 + `vllm-ascend:v0.34.0rc1-a3`): GPQA-D 93.43 (official API 93.10), DeepSWE 79.2 (official API 80.22, with large run-to-run variance).
 
 ---
 
@@ -252,14 +253,14 @@ The DevEco channel currently exposes one public model, deployed on Ascend:
 
 ## Current channel limits
 
-The live `modelConfig` (2026-12-19) declares:
+The live `modelConfig` (2026-12-26) declares:
 
 | Model | Context | Max output | Input | Reasoning tiers |
 |---|---:|---:|---|---|
-| `DeepSeek-V4.1-Flash-1017` | 1,048,576 | 131,072 | text/image/video | low/high/max, default high |
+| `DeepSeek-V4.1-Flash-1214` | 1,000,000 | 131,072 | text/image | low/high/max, default high |
 
 - The proxy clamps `max_tokens` to the model's declared output cap and exposes the numbers on `GET /v2/models`.
-- The earlier measurements (2026-09-17) are historical; DeepSeek's declared 1,048,576 is the current source of truth.
+- The earlier measurements (2026-09-17) are historical; DeepSeek's declared 1,000,000 is the current source of truth.
 
 ---
 
@@ -275,7 +276,7 @@ Set these environment variables before launching Claude Code:
 ```bash
 export ANTHROPIC_BASE_URL=http://127.0.0.1:17128/anthropic
 export ANTHROPIC_API_KEY=opencode-oauth-dummy-key
-export ANTHROPIC_MODEL=DeepSeek-V4.1-Flash-1017
+export ANTHROPIC_MODEL=DeepSeek-V4.1-Flash-1214
 ```
 
 Then start Claude Code normally. Streaming, tool use, thinking blocks and image
@@ -290,8 +291,8 @@ in the foreground, or wherever you redirected it. Each request produces a pair o
 lines:
 
 ```
-[2026-12-19T16:53:24.999Z] [INFO] -> POST stream model=DeepSeek-V4.1-Flash-1017
-[2026-12-19T16:53:27.150Z] [INFO] <- 200 2151ms in=2677 out=7 model=DeepSeek-V4.1-Flash-1017 (backend: DeepSeek_4_1_Flash_1017_w8a8_clone-1.0.0)
+[2026-12-26T16:53:24.999Z] [INFO] -> POST stream model=DeepSeek-V4.1-Flash-1214
+[2026-12-26T16:53:27.150Z] [INFO] <- 200 2151ms in=2677 out=7 model=DeepSeek-V4.1-Flash-1214 (backend: DeepSeek_V4_1_Flash_1214_w4a8-1.0.0)
 ```
 
 `in=`/`out=` are prompt and completion tokens, and the trailing `backend:` is the
@@ -374,6 +375,10 @@ behind each.
   `insufficient_credit` becomes `insufficient_credit`. This applies to OpenAI
   and Anthropic, stream and non-stream. The gateway prose is preserved, while
   raw JSON or stack traces are never used as the message.
+- **Model catalog tracks the channel** — the channel retired
+  `DeepSeek-V4.1-Flash-1017` and now serves `DeepSeek-V4.1-Flash-1214`; the
+  static fallback, limits, reasoning tiers and docs follow it (no video input
+  modality is declared by the channel).
 - **Model catalog refresh is resilient** — if a refresh fails, the proxy keeps
   the last known catalog instead of dropping to static defaults, shares one
   in-flight refresh between concurrent callers, and waits 30 s before retrying
@@ -384,13 +389,14 @@ behind each.
   characters. The proxy now compacts UUIDs (and hashes anything longer) to a
   32-char id, so ZCode and opencode both work.
 - **Catalog refreshed for the current channel** — the DevEco channel now
-  exposes only `DeepSeek-V4.1-Flash-1017`. The static fallback and
-  `small_model` follow it (1,048,576 context / 131,072 output).
+  exposes only `DeepSeek-V4.1-Flash-1214` (1,000,000 context / 131,072 output,
+  text/image input, reasoning tiers low/high/max with high default). The static
+  fallback and `small_model` follow it.
 - **Model names pass through unchanged** — DeepSeek keeps its wire id
-  `DeepSeek-V4.1-Flash-1017`; no suffix mapping is needed.
+  `DeepSeek-V4.1-Flash-1214`; no suffix mapping is needed.
 - **Channel limits are visible and enforced** — `/v2/models` reports
-  `context_length: 1048576` / `max_output_tokens: 131072` for
-  `DeepSeek-V4.1-Flash-1017`. A larger `max_tokens` is clamped to the model's
+  `context_length: 1000000` / `max_output_tokens: 131072` for
+  `DeepSeek-V4.1-Flash-1214`. A larger `max_tokens` is clamped to the model's
   output cap, and explicit over-limit upstream errors get a hint naming that
   model's channel limit.
 - **Context overflow triggers auto-compaction** — DevEco reports a full context
@@ -429,7 +435,7 @@ behind each.
 - **Readable network failures** — DNS, proxy, TLS and connection failures now
   say what to check instead of surfacing a bare `fetch failed`.
 - **Static fallback refreshed** — when the dynamic catalog cannot be fetched,
-  the fallback list contains `DeepSeek-V4.1-Flash-1017`; retired model entries
+  the fallback list contains `DeepSeek-V4.1-Flash-1214`; retired model entries
   are gone.
 - **Idle-based upstream timeout** — a turn is cut only after DevEco goes *silent*
   for 120s, instead of a 60s cap on its total length that killed long
@@ -465,7 +471,7 @@ behind each.
   thinking *level* is untouched — `reasoning_effort` (and the Anthropic
   thinking-budget mapping) passes through and still takes effect.
 - **Reasoning tiers are switchable** — the tiers the cloud declares per model
-  (`DeepSeek-V4.1-Flash-1017`: `low/high/max`, default `high`) become opencode
+  (`DeepSeek-V4.1-Flash-1214`: `low/high/max`, default `high`) become opencode
   model variants (`Ctrl+T`) and the declared default rides every request. A
   client tier outside that list is snapped onto the nearest declared one. A
   value the proxy cannot map at all (unknown vocabulary, a non-string, or an
@@ -518,7 +524,7 @@ behind each.
 
 ## Troubleshooting
 
-- **`opencode run ... -m deveco/DeepSeek-V4.1-Flash-1017` fails with connection refused** → the
+- **`opencode run ... -m deveco/DeepSeek-V4.1-Flash-1214` fails with connection refused** → the
   proxy isn't running. Start it (`node dist/proxy.js`).
 - **First request opens a browser and returns `401`** → that's expected when
   logged out: the proxy starts the login in the background rather than making

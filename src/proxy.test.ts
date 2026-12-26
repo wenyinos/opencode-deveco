@@ -598,7 +598,7 @@ describe("DevEcoProxy integration", () => {
       const big = JSON.stringify({
         id: "chatcmpl-mock",
         object: "chat.completion",
-        model: "DeepSeek-V4.1-Flash-1017",
+        model: "DeepSeek-V4.1-Flash-1214",
         choices: [
           {
             index: 0,
@@ -681,7 +681,7 @@ describe("DevEcoProxy integration", () => {
     const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
     })
     const body = await res.json()
     expect(res.status).toBe(200)
@@ -699,8 +699,8 @@ describe("DevEcoProxy integration", () => {
     const body = (await (await fetch(`http://127.0.0.1:${p.getPort()}/v2/models`)).json()) as {
       data: Array<{ id: string; context_length?: number; max_output_tokens?: number }>
     }
-    const deepseek = body.data.find((model) => model.id === "DeepSeek-V4.1-Flash-1017")
-    expect(deepseek?.context_length).toBe(1_048_576)
+    const deepseek = body.data.find((model) => model.id === "DeepSeek-V4.1-Flash-1214")
+    expect(deepseek?.context_length).toBe(1_000_000)
     expect(deepseek?.max_output_tokens).toBe(131_072)
     // The retired GLM models are no longer exposed.
     expect(body.data.map((model) => model.id)).not.toContain("GLM-5.3-DevEco")
@@ -743,11 +743,11 @@ describe("DevEcoProxy integration", () => {
     const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
     })
     expect(res.status).toBe(400)
     const body = (await res.json()) as { error: { message: string } }
-    expect(body.error.message).toContain("1,048,576")
+    expect(body.error.message).toContain("1,000,000")
   })
 
   it("rewrites DevEco streaming context overflow so clients can auto-compact", async () => {
@@ -793,7 +793,7 @@ describe("DevEcoProxy integration", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "DeepSeek-V4.1-Flash-1017",
+        model: "DeepSeek-V4.1-Flash-1214",
         messages: [{ role: "user", content: "hi" }],
         stream: true,
       }),
@@ -842,7 +842,7 @@ describe("DevEcoProxy integration", () => {
     const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
     })
     expect(res.status).toBe(400)
     const body = (await res.json()) as {
@@ -890,7 +890,7 @@ describe("DevEcoProxy integration", () => {
     const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
     })
     expect(res.status).toBe(403)
     const body = (await res.json()) as { error: { type: string; code: string; message: string } }
@@ -938,7 +938,7 @@ describe("DevEcoProxy integration", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "DeepSeek-V4.1-Flash-1017",
+        model: "DeepSeek-V4.1-Flash-1214",
         messages: [{ role: "user", content: "hi" }],
         stream: true,
       }),
@@ -1007,7 +1007,7 @@ describe("DevEcoProxy integration", () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "DeepSeek-V4.1-Flash-1017",
+          model: "DeepSeek-V4.1-Flash-1214",
           messages: [{ role: "user", content: "hi" }],
           stream: true,
         }),
@@ -1071,7 +1071,7 @@ describe("DevEcoProxy integration", () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "DeepSeek-V4.1-Flash-1017",
+          model: "DeepSeek-V4.1-Flash-1214",
           messages: [{ role: "user", content: "hi" }],
         }),
       })
@@ -1136,7 +1136,7 @@ describe("DevEcoProxy integration", () => {
         method: "POST",
         headers: { "Content-Type": "application/json", "anthropic-version": "2023-06-01" },
         body: JSON.stringify({
-          model: "DeepSeek-V4.1-Flash-1017",
+          model: "DeepSeek-V4.1-Flash-1214",
           max_tokens: 32,
           stream: true,
           messages: [{ role: "user", content: "hi" }],
@@ -1199,7 +1199,7 @@ describe("DevEcoProxy integration", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "DeepSeek-V4.1-Flash-1017",
+        model: "DeepSeek-V4.1-Flash-1214",
         messages: [{ role: "user", content: "hi" }],
         stream: true,
       }),
@@ -1247,7 +1247,7 @@ describe("DevEcoProxy integration", () => {
           JSON.stringify({
             id: "chatcmpl-mock",
             object: "chat.completion",
-            model: "DeepSeek-V4.1-Flash-1017",
+            model: "DeepSeek-V4.1-Flash-1214",
             choices: [
               {
                 index: 0,
@@ -1273,7 +1273,7 @@ describe("DevEcoProxy integration", () => {
         "x-opencode-language": "zh-CN",
         "x-session-id": "f1ad4a5f-eb2c-4127-8d46-8de65ef8f7ec",
       },
-      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
     })
     expect(res.status).toBe(200)
     // exitQueue runs after the response is piped; give it a moment to land.
@@ -1291,7 +1291,7 @@ describe("DevEcoProxy integration", () => {
     expect(chat!.headers["user-agent"]).toBe(`deveco/${PLUGIN_VERSION}`)
     expect(chat!.headers["x-deveco-project"]).toBe("proj-1")
     // The upstream model id reaches the wire unchanged.
-    expect(bodies[0]?.model).toBe("DeepSeek-V4.1-Flash-1017")
+    expect(bodies[0]?.model).toBe("DeepSeek-V4.1-Flash-1214")
 
     const exit = seen.find((entry) => entry.url.includes("exitSessionQueue"))
     expect(exit).toBeDefined()
@@ -1319,7 +1319,7 @@ describe("DevEcoProxy integration", () => {
     const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
     })
     expect(res.status).toBe(500)
     expect(String((await res.json()).error)).toContain("upstream fetch failed")
@@ -1349,7 +1349,7 @@ describe("DevEcoProxy integration", () => {
         JSON.stringify({
           id: "chatcmpl-gate",
           object: "chat.completion",
-          model: "DeepSeek-V4.1-Flash-1017",
+          model: "DeepSeek-V4.1-Flash-1214",
           choices: [
             { index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" },
           ],
@@ -1363,7 +1363,7 @@ describe("DevEcoProxy integration", () => {
       fetch(`http://127.0.0.1:${port}/v2/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+        body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
       })
 
     try {
@@ -1439,7 +1439,7 @@ describe("DevEcoProxy integration", () => {
         JSON.stringify({
           id: "chatcmpl-quick",
           object: "chat.completion",
-          model: "DeepSeek-V4.1-Flash-1017",
+          model: "DeepSeek-V4.1-Flash-1214",
           choices: [
             { index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" },
           ],
@@ -1457,7 +1457,7 @@ describe("DevEcoProxy integration", () => {
     const chatUrl = `http://127.0.0.1:${p.getPort()}/v2/chat/completions`
     const payload = (stream: boolean) =>
       JSON.stringify({
-        model: "DeepSeek-V4.1-Flash-1017",
+        model: "DeepSeek-V4.1-Flash-1214",
         messages: [{ role: "user", content: "hi" }],
         ...(stream ? { stream: true } : {}),
       })
@@ -1519,7 +1519,7 @@ describe("DevEcoProxy integration", () => {
         JSON.stringify({
           id: "chatcmpl-queued",
           object: "chat.completion",
-          model: "DeepSeek-V4.1-Flash-1017",
+          model: "DeepSeek-V4.1-Flash-1214",
           choices: [
             { index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" },
           ],
@@ -1576,14 +1576,14 @@ describe("DevEcoProxy integration", () => {
   it("skips the upstream turn when a queued chat client disconnects", async () => {
     await queuedDisconnectSkipsTurn(
       "/v2/chat/completions",
-      JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+      JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
     )
   })
 
   it("skips the upstream turn when a queued anthropic client disconnects", async () => {
     await queuedDisconnectSkipsTurn(
       "/v2/anthropic/v1/messages",
-      JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", max_tokens: 16, messages: [{ role: "user", content: "hi" }] }),
+      JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", max_tokens: 16, messages: [{ role: "user", content: "hi" }] }),
     )
   })
 
@@ -1609,7 +1609,7 @@ describe("DevEcoProxy integration", () => {
         JSON.stringify({
           id: "chatcmpl-cooldown",
           object: "chat.completion",
-          model: "DeepSeek-V4.1-Flash-1017",
+          model: "DeepSeek-V4.1-Flash-1214",
           choices: [
             { index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" },
           ],
@@ -1628,7 +1628,7 @@ describe("DevEcoProxy integration", () => {
         fetch(chatUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+          body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
         })
 
       const first = post()
@@ -1677,7 +1677,7 @@ describe("DevEcoProxy integration", () => {
         JSON.stringify({
           id: "chatcmpl-full",
           object: "chat.completion",
-          model: "DeepSeek-V4.1-Flash-1017",
+          model: "DeepSeek-V4.1-Flash-1214",
           choices: [
             { index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" },
           ],
@@ -1698,7 +1698,7 @@ describe("DevEcoProxy integration", () => {
         fetch(chatUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+          body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
         })
 
       const first = post()
@@ -1752,7 +1752,7 @@ describe("DevEcoProxy integration", () => {
                 {
                   model_configs: [
                     {
-                      model_id: "DeepSeek-V4.1-Flash-1017",
+                      model_id: "DeepSeek-V4.1-Flash-1214",
                       thinking_mode: "on",
                       tool_call_mode: "tool_calls",
                     },
@@ -1771,7 +1771,7 @@ describe("DevEcoProxy integration", () => {
         JSON.stringify({
           id: "chatcmpl-models",
           object: "chat.completion",
-          model: "DeepSeek-V4.1-Flash-1017",
+          model: "DeepSeek-V4.1-Flash-1214",
           choices: [
             { index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" },
           ],
@@ -1785,7 +1785,7 @@ describe("DevEcoProxy integration", () => {
     const turn = fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+      body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
     })
     await vi.waitFor(() => expect(turnStarted).toBe(true), { timeout: 2000 })
 
@@ -1794,7 +1794,7 @@ describe("DevEcoProxy integration", () => {
     const res = await fetch(`http://127.0.0.1:${p.getPort()}/v2/models`)
     expect(res.status).toBe(200)
     const list = (await res.json()) as { data: Array<{ id: string }> }
-    expect(list.data.map((m) => m.id)).toContain("DeepSeek-V4.1-Flash-1017")
+    expect(list.data.map((m) => m.id)).toContain("DeepSeek-V4.1-Flash-1214")
 
     releaseTurn()
     expect((await turn).status).toBe(200)
@@ -1826,7 +1826,7 @@ describe("DevEcoProxy integration", () => {
         JSON.stringify({
           id: "chatcmpl-exit",
           object: "chat.completion",
-          model: "DeepSeek-V4.1-Flash-1017",
+          model: "DeepSeek-V4.1-Flash-1214",
           choices: [
             { index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" },
           ],
@@ -1844,7 +1844,7 @@ describe("DevEcoProxy integration", () => {
         fetch(`http://127.0.0.1:${p.getPort()}/v2/chat/completions`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017", messages: [{ role: "user", content: "hi" }] }),
+          body: JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214", messages: [{ role: "user", content: "hi" }] }),
         })
       await Promise.all([post(), post()])
 

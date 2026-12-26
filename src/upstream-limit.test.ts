@@ -4,17 +4,17 @@ import { appendLimitHint, describeUpstreamLimitError } from "./upstream-limit.js
 describe("describeUpstreamLimitError", () => {
   it("recognises explicit length errors only on 400/413", () => {
     const body = JSON.stringify({ error: { message: "the prompt length 1044994 must less than the maximum input length 1044480" } })
-    expect(describeUpstreamLimitError(400, body, "DeepSeek-V4.1-Flash-1017")).toContain("1,048,576")
-    expect(describeUpstreamLimitError(413, "OverLimitRequestBody", "DeepSeek-V4.1-Flash-1017")).toContain("1,048,576")
-    expect(describeUpstreamLimitError(403, body, "DeepSeek-V4.1-Flash-1017")).toBeNull()
-    expect(describeUpstreamLimitError(400, "some other validation error", "DeepSeek-V4.1-Flash-1017")).toBeNull()
+    expect(describeUpstreamLimitError(400, body, "DeepSeek-V4.1-Flash-1214")).toContain("1,000,000")
+    expect(describeUpstreamLimitError(413, "OverLimitRequestBody", "DeepSeek-V4.1-Flash-1214")).toContain("1,000,000")
+    expect(describeUpstreamLimitError(403, body, "DeepSeek-V4.1-Flash-1214")).toBeNull()
+    expect(describeUpstreamLimitError(400, "some other validation error", "DeepSeek-V4.1-Flash-1214")).toBeNull()
   })
 
   it("uses the model's own declared context limit", () => {
     const body = "OverLimitRequestBody"
-    expect(describeUpstreamLimitError(400, body, "DeepSeek-V4.1-Flash-1017")).toContain("1,048,576")
-    expect(describeUpstreamLimitError(400, body, "DeepSeek-V4.1-Flash-1017")).toContain(
-      "DeepSeek-V4.1-Flash-1017",
+    expect(describeUpstreamLimitError(400, body, "DeepSeek-V4.1-Flash-1214")).toContain("1,000,000")
+    expect(describeUpstreamLimitError(400, body, "DeepSeek-V4.1-Flash-1214")).toContain(
+      "DeepSeek-V4.1-Flash-1214",
     )
     expect(describeUpstreamLimitError(400, body)).toContain("this model")
     // A retired/unknown id has no declared cap: the hint still names it.

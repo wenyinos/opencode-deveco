@@ -22,23 +22,23 @@ function withTempConfigDir(): string {
 describe("mergeModels", () => {
   it("keeps cloud metadata under a user's per-model overrides", () => {
     const catalog = {
-      "DeepSeek-V4.1-Flash-1017": {
-        name: "DeepSeek-V4.1-Flash-1017",
-        limit: { context: 1048576 },
+      "DeepSeek-V4.1-Flash-1214": {
+        name: "DeepSeek-V4.1-Flash-1214",
+        limit: { context: 1000000 },
         variants: { high: {} },
       },
     }
     const merged = mergeModels(catalog, {
-      "DeepSeek-V4.1-Flash-1017": { name: "My DeepSeek" },
+      "DeepSeek-V4.1-Flash-1214": { name: "My DeepSeek" },
       "my-model": { name: "Mine" },
     })
     // The user's field wins, the cloud's metadata is not lost.
-    expect(merged["DeepSeek-V4.1-Flash-1017"].name).toBe("My DeepSeek")
-    expect(merged["DeepSeek-V4.1-Flash-1017"].limit).toEqual({ context: 1048576 })
-    expect(merged["DeepSeek-V4.1-Flash-1017"].variants).toEqual({ high: {} })
+    expect(merged["DeepSeek-V4.1-Flash-1214"].name).toBe("My DeepSeek")
+    expect(merged["DeepSeek-V4.1-Flash-1214"].limit).toEqual({ context: 1000000 })
+    expect(merged["DeepSeek-V4.1-Flash-1214"].variants).toEqual({ high: {} })
     // A model the user added on their own survives.
     expect(merged["my-model"]).toEqual({ name: "Mine" })
-    expect(Object.keys(merged)).toEqual(["DeepSeek-V4.1-Flash-1017", "my-model"])
+    expect(Object.keys(merged)).toEqual(["DeepSeek-V4.1-Flash-1214", "my-model"])
   })
 })
 
@@ -48,13 +48,13 @@ describe("applyConfigHook", () => {
     try {
       persistModels({
         models: {
-          "DeepSeek-V4.1-Flash-1017": { name: "DeepSeek-V4.1-Flash-1017" },
+          "DeepSeek-V4.1-Flash-1214": { name: "DeepSeek-V4.1-Flash-1214" },
         },
       } as ProviderInfo)
       const cfg: { provider?: Record<string, unknown> } = {}
       applyConfigHook(cfg)
       const entry = cfg.provider?.[PROVIDER_ID] as ProviderInfo
-      expect(Object.keys(entry.models ?? {})).toEqual(["DeepSeek-V4.1-Flash-1017"])
+      expect(Object.keys(entry.models ?? {})).toEqual(["DeepSeek-V4.1-Flash-1214"])
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
@@ -63,12 +63,12 @@ describe("applyConfigHook", () => {
   it("points the small model at the cloud's declared one unless the user set one", () => {
     const dir = withTempConfigDir()
     try {
-      persistModels({ models: { "DeepSeek-V4.1-Flash-1017": { name: "DeepSeek-V4.1-Flash-1017" } } } as ProviderInfo, {
-        small_model: "DeepSeek-V4.1-Flash-1017",
+      persistModels({ models: { "DeepSeek-V4.1-Flash-1214": { name: "DeepSeek-V4.1-Flash-1214" } } } as ProviderInfo, {
+        small_model: "DeepSeek-V4.1-Flash-1214",
       })
       const fresh: { provider?: Record<string, unknown>; small_model?: string } = {}
       applyConfigHook(fresh)
-      expect(fresh.small_model).toBe(`${PROVIDER_ID}/DeepSeek-V4.1-Flash-1017`)
+      expect(fresh.small_model).toBe(`${PROVIDER_ID}/DeepSeek-V4.1-Flash-1214`)
 
       const mine: { provider?: Record<string, unknown>; small_model?: string } = {
         small_model: "anthropic/claude-haiku",
@@ -84,14 +84,14 @@ describe("applyConfigHook", () => {
     const dir = withTempConfigDir()
     try {
       persistModels({
-        models: { "DeepSeek-V4.1-Flash-1017": { name: "DeepSeek-V4.1-Flash-1017", limit: { context: 1048576 } } },
+        models: { "DeepSeek-V4.1-Flash-1214": { name: "DeepSeek-V4.1-Flash-1214", limit: { context: 1000000 } } },
       } as ProviderInfo)
       const cfg = {
         provider: {
           [PROVIDER_ID]: {
             npm: "@ai-sdk/openai-compatible",
             options: { baseURL: "http://127.0.0.1:17128/v2", setCacheKey: true },
-            models: { "DeepSeek-V4.1-Flash-1017": { name: "My DeepSeek" } },
+            models: { "DeepSeek-V4.1-Flash-1214": { name: "My DeepSeek" } },
           },
         },
       }
@@ -101,7 +101,7 @@ describe("applyConfigHook", () => {
       expect(entry.options).toEqual({ baseURL: "http://127.0.0.1:17128/v2", setCacheKey: true })
       // …and their model gains the cloud's metadata.
       expect(entry.models).toEqual({
-        "DeepSeek-V4.1-Flash-1017": { name: "My DeepSeek", limit: { context: 1048576 } },
+        "DeepSeek-V4.1-Flash-1214": { name: "My DeepSeek", limit: { context: 1000000 } },
       })
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })

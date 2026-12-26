@@ -69,7 +69,7 @@ describe("normalizeOpenAIToolChoice", () => {
 describe("normalizeOpenAIDeveloperRole", () => {
   it("downgrades every developer message to system, content intact", () => {
     const body = {
-      model: "DeepSeek-V4.1-Flash-1017",
+      model: "DeepSeek-V4.1-Flash-1214",
       messages: [
         { role: "developer", content: "You are a coding agent." },
         { role: "user", content: "hi" },
@@ -139,22 +139,22 @@ describe("normalizeOpenAIMaxTokens", () => {
 
 describe("normalizeOpenAIOutputLimit", () => {
   it("clamps DeepSeek output caps to the channel's 131,072", () => {
-    const r = normalizeOpenAIOutputLimit({ model: "DeepSeek-V4.1-Flash-1017", max_tokens: 200_000 })
+    const r = normalizeOpenAIOutputLimit({ model: "DeepSeek-V4.1-Flash-1214", max_tokens: 200_000 })
     expect(r.changed).toBe(true)
     expect(r.body.max_tokens).toBe(131_072)
   })
 
   it("leaves smaller caps, unknown models and absent caps untouched", () => {
-    const small = { model: "DeepSeek-V4.1-Flash-1017", max_tokens: 131_072 }
+    const small = { model: "DeepSeek-V4.1-Flash-1214", max_tokens: 131_072 }
     expect(normalizeOpenAIOutputLimit(small).body).toBe(small)
     const unknown = { model: "mystery-model", max_tokens: 200_000 }
     expect(normalizeOpenAIOutputLimit(unknown).body).toBe(unknown)
-    const absent = { model: "DeepSeek-V4.1-Flash-1017" }
+    const absent = { model: "DeepSeek-V4.1-Flash-1214" }
     expect(normalizeOpenAIOutputLimit(absent).body).toBe(absent)
   })
 
   it("runs after the max_completion_tokens alias is rewritten", () => {
-    const r = normalizeOpenAIChatBody({ model: "DeepSeek-V4.1-Flash-1017", max_completion_tokens: 200_000 })
+    const r = normalizeOpenAIChatBody({ model: "DeepSeek-V4.1-Flash-1214", max_completion_tokens: 200_000 })
     expect(r.body.max_tokens).toBe(131_072)
     expect("max_completion_tokens" in r.body).toBe(false)
   })
@@ -301,7 +301,7 @@ describe("normalizeOpenAIReasoningEffort against a cached model config", () => {
               {
                   model_configs: [
                     {
-                      model_id: "DeepSeek-V4.1-Flash-1017",
+                      model_id: "DeepSeek-V4.1-Flash-1214",
                       thinking_mode: "on",
                       reasoning_effort: '{"level":["low","high","max"],"default":"high"}',
                     },
@@ -318,14 +318,14 @@ describe("normalizeOpenAIReasoningEffort against a cached model config", () => {
 
   it("snaps an undeclared tier instead of letting it land on undefined behaviour", async () => {
     await primeConfig()
-    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1017", reasoning_effort: "medium" })
+    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1214", reasoning_effort: "medium" })
     expect(r.changed).toBe(true)
     expect(r.body.reasoning_effort).toBe("high")
   })
 
   it("leaves a declared tier alone", async () => {
     await primeConfig()
-    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1017", reasoning_effort: "max" })
+    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1214", reasoning_effort: "max" })
     expect(r.changed).toBe(false)
   })
 
@@ -342,14 +342,14 @@ describe("normalizeOpenAIReasoningEffort against a cached model config", () => {
 
   it("drops an unknown tier instead of letting the upstream validator reject it", async () => {
     await primeConfig()
-    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1017", reasoning_effort: "turbo" })
+    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1214", reasoning_effort: "turbo" })
     expect(r.changed).toBe(true)
     expect("reasoning_effort" in r.body).toBe(false)
   })
 
   it("maps off onto a declared tier when the model has one", async () => {
     await primeConfig()
-    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1017", reasoning_effort: "off" })
+    const r = normalizeOpenAIReasoningEffort({ model: "DeepSeek-V4.1-Flash-1214", reasoning_effort: "off" })
     expect(r.body.reasoning_effort).toBe("low")
   })
 })

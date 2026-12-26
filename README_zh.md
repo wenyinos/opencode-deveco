@@ -67,12 +67,12 @@ npm run lint           # 检查代码风格
         "apiKey": "opencode-oauth-dummy-key"
       },
       "models": {
-        "DeepSeek-V4.1-Flash-1017": {
-          "name": "DeepSeek-V4.1-Flash-1017",
+        "DeepSeek-V4.1-Flash-1214": {
+          "name": "DeepSeek-V4.1-Flash-1214",
           "reasoning": true,
           "tool_call": true,
-          "limit": { "context": 1048576, "output": 131072 },
-          "modalities": { "input": ["text", "image", "video"], "output": ["text"] }
+          "limit": { "context": 1000000, "output": 131072 },
+          "modalities": { "input": ["text", "image"], "output": ["text"] }
         }
       }
     }
@@ -191,25 +191,26 @@ ssh -L 10101:127.0.0.1:10101 -L 17128:127.0.0.1:17128 user@server
 ## 验证
 
 ```bash
-opencode models                                # 应能看到 deveco/DeepSeek-V4.1-Flash-1017
-opencode run "say hi" -m deveco/DeepSeek-V4.1-Flash-1017 # 通过代理发真实请求
+opencode models                                # 应能看到 deveco/DeepSeek-V4.1-Flash-1214
+opencode run "say hi" -m deveco/DeepSeek-V4.1-Flash-1214 # 通过代理发真实请求
 ```
 
-> 当前唯一对外模型是 **`DeepSeek-V4.1-Flash-1017`**（DeepSeek 的 wire id）。
+> 当前唯一对外模型是 **`DeepSeek-V4.1-Flash-1214`**（DeepSeek 的 wire id）。
 >
-> DeepSeek-V4.1-Flash-1017 原生支持文本、图片、视频输入，不需要视觉兜底路由。
+> DeepSeek-V4.1-Flash-1214 原生支持文本、图片输入，不需要视觉兜底路由。
 
 ### 关于渠道模型
 
 DevEco 渠道当前公开一个模型，为昇腾部署：
 
-| 对外模型 | 渠道模型 | 参数量 | 权重体积 | 量化 |
-|---|---|---:|---:|---|
-| `DeepSeek-V4.1-Flash-1017` | [`YDJaken/DeepSeek-V4.1-Flash-1017-w8a8`](https://www.modelscope.cn/models/YDJaken/DeepSeek-V4.1-Flash-1017-w8a8) | 771.32B（基座 552B MoE） | 仓库约 743 GB / 转换后约 489 GB | W4 权重 / W8 激活：int4 专家权重按 int8 `[out/2, in]` 打包，per-channel 对称 scale，`scale_bias` 做零点补偿 |
+| 对外模型 | 官方模型 | 社区量化版本 | 参数量 | 权重体积 | 量化 |
+|---|---|---|---:|---:|---|
+| `DeepSeek-V4.1-Flash-1214` | [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://www.modelscope.cn/models/deepseek-ai/DeepSeek-V4.1-Flash-1214) | [`Eco-Tech/DeepSeek-V4.1-Flash-1214-w4a8`](https://www.modelscope.cn/models/Eco-Tech/DeepSeek-V4.1-Flash-1214-w4a8) · [`YDJaken/DeepSeek-V4.1-Flash-1214-w4a8-Ascend`](https://www.modelscope.cn/models/YDJaken/DeepSeek-V4.1-Flash-1214-w4a8-Ascend) | 552B MoE（prefill 8B / decode 16B 激活） | w4a8 转换后约 489 GB（FP8/FP4 约 510 GB，w8a8 约 743 GB） | W4 权重 / W8 激活：int4 专家权重按 int8 `[out/2, in]` 打包，per-channel 对称 scale，`scale_bias` 做零点补偿 |
 
-- DeepSeek-V4.1-Flash-1017 是官方 `deepseek-ai/DeepSeek-V4.1-Flash-1017`（552B MoE、原生 1M 上下文、图文多模态）的社区 w8a8 二次量化版本，面向昇腾 910B/910C 等显存受限平台。模型卡标注 771.32B 参数、Apache-2.0，仓库约 743 GB、转换后约 489 GB；量化保真度尚无系统性公开评测。DevEco 的 `modelConfig` 另外声明支持视频输入，上下文 1,048,576 tokens、最大输出 131,072 tokens，思考档位 `low` / `high` / `max`（默认 `high`）。
-- 模型卡的昇腾部署说明：int4 专家权重每卡约 35 GB，单卡 KV Cache 从 2.85 GiB 提升到 10.84 GiB，1M token 口径下最大并发最高提升 4.29 倍。
-- 模型卡给出的基座基准：DeepSWE v1.1 77.0、Terminal-Bench 4.0 42.3、Apex Bench v1.1 72.1。
+- DeepSeek-V4.1-Flash-1214 是 DeepSeek 在 1017 基础上的升级版（MIT License、552B MoE、prefill 8B / decode 16B 激活、原生 1M 上下文、图文输入）。DevEco 的 `modelConfig` 声明上下文 1,000,000 tokens、最大输出 131,072 tokens、输入模态 `text`/`image`，思考档位 `low` / `high` / `max`（默认 `high`），未声明视频输入。
+- ModelScope 上有面向昇腾的社区 w4a8 量化版本（`Eco-Tech` 为 MIT、`YDJaken` 为 Apache-2.0）。YDJaken 模型卡说明：int4 专家权重每卡约 35 GB，单卡 KV Cache 从 2.85 GiB 提升到 10.84 GiB，1M token 口径下最大并发最高提升 4.29 倍。
+- 官方 DeepSeek-V4.1-Flash-1214 基准（Claude Code harness）：Terminal-Bench 4.1 61.1（1017 为 39.2）、Terminal-Bench Science 0.1 46.5、SWE-sweep 13.1、OSWorld V2.1 83.3、THU-ResearchMath 65.7。
+- Eco-Tech 模型卡的量化精度（A3 + `vllm-ascend:v0.34.0rc1-a3`）：GPQA-D 93.43（官方 API 93.10）、DeepSWE 79.2（官方 API 80.22，多次测试波动较大）。
 
 ---
 
@@ -251,14 +252,14 @@ DevEco 对短时间新建会话数量有限制（`UserSessionLimitExceeded`）�
 
 ## 当前渠道限制
 
-2026-12-19 实时 `modelConfig` 声明：
+2026-12-26 实时 `modelConfig` 声明：
 
 | 模型 | 上下文 | 最大输出 | 输入 | 思考档位 |
 |---|---:|---:|---|---|
-| `DeepSeek-V4.1-Flash-1017` | 1,048,576 | 131,072 | 文本/图片/视频 | low/high/max，默认 high |
+| `DeepSeek-V4.1-Flash-1214` | 1,000,000 | 131,072 | 文本/图片 | low/high/max，默认 high |
 
 - 代理会把 `max_tokens` 压到模型的声明输出上限，并通过 `GET /v2/models` 暴露这些数值。
-- 2026-09-17 的历史测量已过时；当前以 DeepSeek 声明的 1,048,576 为准。
+- 2026-09-17 的历史测量已过时；当前以 DeepSeek 声明的 1,000,000 为准。
 
 ---
 
@@ -271,7 +272,7 @@ DevEco 对短时间新建会话数量有限制（`UserSessionLimitExceeded`）�
 ```bash
 export ANTHROPIC_BASE_URL=http://127.0.0.1:17128/anthropic
 export ANTHROPIC_API_KEY=opencode-oauth-dummy-key
-export ANTHROPIC_MODEL=DeepSeek-V4.1-Flash-1017
+export ANTHROPIC_MODEL=DeepSeek-V4.1-Flash-1214
 ```
 
 然后正常启动 Claude Code 即可。流式传输、工具调用、thinking 块和图片内容都支持。
@@ -283,8 +284,8 @@ export ANTHROPIC_MODEL=DeepSeek-V4.1-Flash-1017
 代理把日志打到 stdout（info）和 stderr（warn/error）—— 前台运行就在终端，后台就在你重定向的文件里。每个请求产生一对日志：
 
 ```
-[2026-12-19T16:53:24.999Z] [INFO] -> POST stream model=DeepSeek-V4.1-Flash-1017
-[2026-12-19T16:53:27.150Z] [INFO] <- 200 2151ms in=2677 out=7 model=DeepSeek-V4.1-Flash-1017 (backend: DeepSeek_4_1_Flash_1017_w8a8_clone-1.0.0)
+[2026-12-26T16:53:24.999Z] [INFO] -> POST stream model=DeepSeek-V4.1-Flash-1214
+[2026-12-26T16:53:27.150Z] [INFO] <- 200 2151ms in=2677 out=7 model=DeepSeek-V4.1-Flash-1214 (backend: DeepSeek_V4_1_Flash_1214_w4a8-1.0.0)
 ```
 
 `in=`/`out=` 是输入与输出 token 数，末尾 `backend:` 是 DevEco 实际调度的模型。token 刷新、`401` 重试、登录等会话事件也会记录。
@@ -336,9 +337,9 @@ Claude Code 长会话跑几轮就报错的问题，以及登录相关的修复�
 - **网关错误已分类** —— `InvalidModel` 归一化为 `model_not_found`（`invalid_request_error`），`QueueCapacityExceeded` 归一化为 `rate_limit_exceeded`（`rate_limit_error`），`CreditExhausted` / `insufficient_credit` 统一为 `insufficient_credit`。OpenAI 与 Anthropic、流式与非流式都适用；保留网关原文，不把原始 JSON 或堆栈当作错误消息。
 - **模型目录刷新更可靠** —— 刷新失败时保留上一次成功获取的目录，而不是退回静态兜底；并发调用共享同一次刷新请求；失败后冷却 30 秒再重试，避免反复冲击网关。插件路径的后台刷新失败现在会记录日志，不再静默吞掉。
 - **会话 ID 会归一化** —— ZCode 在 `x-session-id` 里发 36 位带连字符 UUID，而上游要求 `Session-Id` 不超过 32 位；代理现在把 UUID 压成 32 位（更长的 ID 做稳定哈希），ZCode 和 opencode 都能正常用。
-- **模型目录已跟进当前渠道** —— DevEco 渠道现在只公开 `DeepSeek-V4.1-Flash-1017`，静态兜底和 `small_model` 均跟随它（1,048,576 上下文 / 131,072 输出）。
-- **模型名原样透传** —— DeepSeek 保持 wire id `DeepSeek-V4.1-Flash-1017`，不再做后缀映射。
-- **渠道限制可见且会被执行** —— `/v2/models` 为 `DeepSeek-V4.1-Flash-1017` 返回 `context_length: 1048576` / `max_output_tokens: 131072`；超过输出上限的 `max_tokens` 会被压到对应值，上游明确的长度错误会附上该模型的上限提示。
+- **模型目录已跟进当前渠道** —— DevEco 渠道下架 `DeepSeek-V4.1-Flash-1017`，现只公开 `DeepSeek-V4.1-Flash-1214`（1,000,000 上下文 / 131,072 输出、文本/图片输入、思考档位 low/high/max 默认 high）。静态兜底、上限和 `small_model` 均跟随它。
+- **模型名原样透传** —— DeepSeek 保持 wire id `DeepSeek-V4.1-Flash-1214`，不再做后缀映射。
+- **渠道限制可见且会被执行** —— `/v2/models` 为 `DeepSeek-V4.1-Flash-1214` 返回 `context_length: 1000000` / `max_output_tokens: 131072`；超过输出上限的 `max_tokens` 会被压到对应值，上游明确的长度错误会附上该模型的上限提示。
 - **上下文溢出会自动触发压缩** —— DevEco 的流式回合用 HTTP 200 + SSE `event: error`（`type: OverLimitRequestBody`、code `400`）表示上下文已满，非流式则是同形的 HTTP 400。代理会把两种形态都改写成标准的 `context_length_exceeded` / `invalid_request_error`（只有本地化文案时补一句客户端认识的英文），opencode / ZCode 因此能自动 compact，而不是只看到一个未知错误；Anthropic 路径会发出对应的 `invalid_request_error` 事件。
 - **网关请求头对齐上游契约** —— 推理和 `exitSessionQueue` 现在都带 `x-deveco-session` / `x-deveco-task` / `x-deveco-client`，两边共用同一个每轮 task id；`x-deveco-project` / `x-deveco-parent-session` 有则透传。旧的 `Chat-Id` / `Session-Id` 继续保留兼容。
 - **请求头对齐官方 CLI** —— `User-Agent` 改为 `deveco/<版本>`，`x-deveco-project` 默认生成 40 位项目 ID（可用 `DEVECO_PROJECT_ID` 覆盖），`Session-Id` / `x-deveco-session` 使用 `ses_` 前缀，`x-deveco-task` 使用 `msg_` 前缀，`x-deveco-agent` 默认 `build`（客户端有则透传），`lang` 从 `x-opencode-language` 归一化为 `cn`/`en`，与官方 DevEco Code CLI 的实际请求头形状一致。仍保留的差异：`x-deveco-client` 使用本项目版本，Improvement 默认 `false`（隐私选择），以及 undici 自动附加的 `accept-language` / `sec-fetch-mode`。
@@ -347,7 +348,7 @@ Claude Code 长会话跑几轮就报错的问题，以及登录相关的修复�
 - **非中国区账号在登录时就被拒** —— `nationalCode` 不是 `CN` 的账号会在登录阶段直接失败并给出可读提示，不再出现“登录成功、首个请求才 403”。
 - **国家/地区文件** —— 登录成功后会写 `~/.config/deveco/country.region.xml`（原子写、Windows 共享冲突重试），供 DevEco Studio 共用；写入失败只记日志，不会把成功登录变成失败。
 - **网络错误可读** —— DNS、代理、TLS、连接失败会直接说明该检查什么，而不是只抛一个 `fetch failed`。
-- **静态兜底模型更新** —— 动态目录拉取失败时回退的列表只包含 `DeepSeek-V4.1-Flash-1017`。
+- **静态兜底模型更新** —— 动态目录拉取失败时回退的列表只包含 `DeepSeek-V4.1-Flash-1214`。
 - **上游超时改为「空闲超时」** — 只有当 DevEco **连续沉默** 120 秒才中断，取代原来那个会误杀长对话的 60 秒总时长上限。流被中断时补发真正的 Anthropic `error` 事件，不再直接截断。
 - **强制指定工具可用了** — `tool_choice: {"type":"tool"}` 原本会让整个请求失败，DevEco 只接受枚举形式。
 - **`max_tokens` 会被遵守** — Anthropic 路径上原本静默丢弃了这个字段。
@@ -355,7 +356,7 @@ Claude Code 长会话跑几轮就报错的问题，以及登录相关的修复�
 - **`logged_in` 如实上报** —— `/v2/status` 只要凭证存在且可静默刷新就返回 `logged_in:true`，而不是只在当前 access token 未过期时（它每 30 分钟过期一次）。
 - **断连即释放上游** —— 客户端断开 SSE/HTTP 连接会取消上游读取循环，不再把后端连接抽进死管道；排队等待期间就离开的客户端会被直接移出队列（不会启动上游轮次，也不再让后面的请求白付一次冷却）；优雅关停也不再被长连接卡死（5 秒宽限后强制关闭）。
 - **思考不再混进正文** —— 部分 DevEco 模型会把"自言自语"直接写进 `content`（以 `</think>` 收尾），客户端会把它当成回答的一部分。代理现在请求上游把思考放到独立通道：OpenAI 端点返回 `reasoning_content`，Anthropic 端点返回标准的 `thinking` block，正文保持干净；请求里仍带 `</think>` 的历史消息也会在转发前清理，避免污染逐轮累积。思考级别不受影响：`reasoning_effort`（含 Anthropic 的 thinking budget 映射）原样透传，实测 low/high 的思考长度差异照旧生效。
-- **思考档位可切换** —— 云端为每个模型声明的档位（`DeepSeek-V4.1-Flash-1017` 是 `low/high/max`，默认 `high`）会作为 opencode 的模型变体暴露（`Ctrl+T` 切换），云端默认值随每个请求下发。客户端发来的档位若不在声明列表里，会按官方强度序就近落到声明档位。完全无法识别的值（未知词汇、非字符串、空值）会被直接丢弃，交给上游默认值，不再透传给校验器；云端未声明档位的模型保留标准 OpenAI 档位，`none`/`off` 仍映射为关闭思考的请求。
+- **思考档位可切换** —— 云端为每个模型声明的档位（`DeepSeek-V4.1-Flash-1214` 是 `low/high/max`，默认 `high`）会作为 opencode 的模型变体暴露（`Ctrl+T` 切换），云端默认值随每个请求下发。客户端发来的档位若不在声明列表里，会按官方强度序就近落到声明档位。完全无法识别的值（未知词汇、非字符串、空值）会被直接丢弃，交给上游默认值，不再透传给校验器；云端未声明档位的模型保留标准 OpenAI 档位，`none`/`off` 仍映射为关闭思考的请求。
 - **模型列表自动进 opencode** —— 成功拉取的云端目录会落盘（`<config>/opencode-deveco/models.json`，0600、原子写），config hook 启动时注入，模型选择器因此直接列出云端全部模型及其上下文长度、档位与模态；已写在 `opencode.json` 里的模型定义会与之合并（你的字段优先，云端元数据补齐），不再需要手写模型名。`small_model` 也跟随云端声明。
 - **区域与身份门禁（对齐官方客户端）** —— 欧洲时区（含官方列表里的俄罗斯/中亚特例）的推理请求直接返回 `451` 与官方文案；非中国区账号返回 `403`；未实名账号在推理前得到"完成华为实名认证后 30 秒重试"的提示，而已实名账号零开销（不会产生额外查询）。
 - **刷新/登出竞态护栏** —— 登出或取消登录会作废在途的登录交换，token 不会在登出后被写回；刷新完成后会复核 jwtToken 是否已变，避免被在途刷新"复活"会话。
@@ -371,7 +372,7 @@ Claude Code 长会话跑几轮就报错的问题，以及登录相关的修复�
 
 ## 故障排查
 
-- **`opencode run ... -m deveco/DeepSeek-V4.1-Flash-1017` 报连接被拒** → 代理没在跑。启动它（`node dist/proxy.js`）。
+- **`opencode run ... -m deveco/DeepSeek-V4.1-Flash-1214` 报连接被拒** → 代理没在跑。启动它（`node dist/proxy.js`）。
 - **第一次请求弹了浏览器并返回 `401`** → 未登录时的正常表现：代理在后台发起登录，而不是让你干等。完成华为登录后重试即可；之后 30 分钟内都是无头的。
 - **过一阵返回 `401`** → access token 过期且刷新失败（jwtToken 在服务端已失效）。再访问一次 `/v2/login`。
 - **长回复中途报 `Upstream stream ended early`** → DevEco 在生成过程中沉默超过 120 秒。重试即可；若反复出现，多半是对话已超出模型上下文，需要压缩历史。
